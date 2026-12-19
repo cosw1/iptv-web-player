@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MASTV Web Player</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<link rel="stylesheet" href="https://cloudflare.com://cloudflare.com">
+<style>
+body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-serif}
+.no-scrollbar::-webkit-scrollbar{display:none}
+.tab-active{color:#ff5e00}
+</style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+<!-- LOGIN NEGRO/NARANJA -->
+<div id="login-screen" class="flex-1 flex items-center justify-center p-5 bg-[#0b0b0b]">
+  <div class="bg-[#141414] border border-zinc-800 p-7 rounded-3xl w-full max-w-sm shadow-2xl">
+    <div class="text-center mb-6">
+      <div class="inline-flex items-center gap-2 bg-[#ff5e00] px-4 py-2 rounded-2xl mb-3 shadow-lg shadow-orange-600/30">
+        <i class="fa-solid fa-play text-white text-lg"></i>
+        <span class="font-black text-xl tracking-wider italic">MASTV</span>
+      </div>
+      <p class="text-zinc-400 text-xs">Ingresa tus credenciales para continuar</p>
+    </div>
+    <form id="login-form" class="space-y-4">
+      <div>
+        <label class="text-[11px] uppercase text-zinc-400 font-bold">Servidor</label>
+        <select id="server" class="w-full mt-1 bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm outline-none focus:border-[#ff5e00]">
+          <option value="srv1">Mas tv</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-[11px] uppercase text-zinc-400 font-bold">Usuario</label>
+        <input type="text" id="username" placeholder="Usuario" required class="w-full mt-1 bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm outline-none focus:border-[#ff5e00]">
+      </div>
+      <div>
+        <label class="text-[11px] uppercase text-zinc-400 font-bold">Contraseña</label>
+        <div class="relative mt-1">
+          <input type="password" id="password" placeholder="••••••••" required class="w-full bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 pr-10 text-sm outline-none focus:border-[#ff5e00]">
+          <button type="button" id="toggle-pass" class="absolute right-3 top-3.5 text-zinc-400"><i class="fa-solid fa-eye"></i></button>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 text-xs text-zinc-400"><input type="checkbox" id="remember-me" checked class="accent-[#ff5e00]"> Recordar mis datos</label>
+      <p id="login-error" class="text-red-400 text-xs text-center bg-red-950/60 py-2 rounded-lg hidden"></p>
+      <button type="submit" id="btn-login" class="w-full bg-[#ff5e00] hover:bg-orange-500 text-white font-bold py-3.5 rounded-xl uppercase tracking-wider text-sm shadow-lg shadow-orange-600/25">Entrar</button>
+    </form>
+  </div>
+</div>
+
+<!-- APP PRINCIPAL -->
+<div id="app-screen" class="hidden flex-1 flex flex-col pb-16">
+
+  <!-- TAB 1: INICIO (PELÍCULAS Y SERIES) -->
+  <div id="tab-inicio" class="flex-1 flex flex-col">
+    <header class="sticky top-0 z-20 bg-[#0b0b0b]/95 backdrop-blur px-4 pt-3 pb-2 border-b border-zinc-900">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="flex items-center gap-1.5 bg-[#ff5e00] px-2.5 py-1 rounded-lg shrink-0">
+          <i class="fa-solid fa-play text-xs"></i><span class="font-black text-sm italic">MASTV</span>
+        </div>
+        <div class="relative flex-1">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-zinc-500 text-xs"></i>
+          <input type="text" id="home-search" placeholder="Buscar películas o series..." class="w-full bg-[#1a1a1a] rounded-xl pl-8 pr-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-[#ff5e00]">
+        </div>
+      </div>
+      <div class="flex gap-5 text-xs font-bold">
+        <button onclick="switchHomeSub('vod')" id="sub-vod" class="pb-1.5 border-b-2 border-[#ff5e00] text-white">PELÍCULAS</button>
+        <button onclick="switchHomeSub('series')" id="sub-series" class="pb-1.5 border-b-2 border-transparent text-zinc-400">SERIES</button>
+      </div>
+    </header>
+
+    <div class="p-4 space-y-5 overflow-y-auto">
+      <!-- Banner Destacado -->
+      <div id="hero-banner" class="relative h-48 sm:h-64 rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800 flex items-end p-4">
+        <img id="hero-img" src="" class="absolute inset-0 w-full h-full object-cover opacity-55">
+        <div class="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
+        <div class="relative z-10 flex justify-between items-end w-full">
+          <div>
+            <span class="bg-[#ff5e00] text-[10px] font-bold px-2 py-0.5 rounded uppercase">Destacado</span>
+            <h2 id="hero-title" class="text-lg font-bold mt-1 line-clamp-1">Cargando catálogo...</h2>
+            <p class="text-xs text-amber-400 mt-0.5">★★★★★ 2026</p>
+          </div>
+          <button id="hero-play-btn" class="w-11 h-11 rounded-full bg-[#ff5e00] flex items-center justify-center shadow-lg"><i class="fa-solid fa-play text-white"></i></button>
+        </div>
+      </div>
+
+      <!-- Categorías tipo Plataformas -->
+      <div>
+        <h3 class="text-xs font-bold uppercase text-zinc-400 mb-2">Categorías</h3>
+        <div id="home-cats" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+      </div>
+
+      <!-- Cuadrícula de Estrenos -->
+      <div>
+        <div class="flex justify-between items-center mb-2.5">
+          <h3 id="home-grid-title" class="text-sm font-bold uppercase tracking-wide"><i class="fa-solid fa-fire text-[#ff5e00] mr-1"></i> Últimos Estrenos</h3>
+        </div>
+        <div id="home-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5"></div>
+      </div>
+    </div>
+  </div>
+  <!-- TAB 2: VIVO (REPRODUCTOR ARRIBA + CATEGORÍAS IZQ + CANALES DER) -->
+  <div id="tab-vivo" class="hidden flex-1 flex flex-col h-[calc(100vh-4rem)] overflow-hidden">
+    <div class="bg-black w-full aspect-video max-h-[38vh] relative shrink-0 border-b border-zinc-800">
+      <video id="video-player" controls autoplay playsinline class="w-full h-full bg-black"></video>
+      <div class="absolute top-2 left-3 bg-black/60 px-2 py-0.5 rounded text-[10px] font-bold text-[#ff5e00]" id="live-badge">MASTV EN VIVO</div>
+    </div>
+    <div class="bg-[#141414] px-3 py-2 border-b border-zinc-800 flex justify-between items-center gap-2 shrink-0">
+      <span id="active-cat-label" class="text-xs font-bold text-[#ff5e00] truncate">CANALES EN VIVO</span>
+      <input type="text" id="live-search" placeholder="Buscar canal..." class="bg-[#222] rounded-lg px-2.5 py-1 text-xs w-36 outline-none">
+    </div>
+    <div class="flex-1 flex overflow-hidden">
+      <aside class="w-2/5 sm:w-56 bg-[#0f0f0f] border-r border-zinc-800 overflow-y-auto">
+        <ul id="live-cats" class="divide-y divide-zinc-900 text-xs"></ul>
+      </aside>
+      <div class="flex-1 bg-[#121212] overflow-y-auto">
+        <ul id="live-channels" class="divide-y divide-zinc-800/70 text-xs"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: PARTIDOS / DEPORTES -->
+  <div id="tab-partidos" class="hidden flex-1 flex flex-col overflow-y-auto p-4 space-y-4">
+    <div class="flex items-center gap-2">
+      <i class="fa-solid fa-trophy text-[#ff5e00] text-lg"></i>
+      <h2 class="text-base font-extrabold uppercase tracking-wide">Partidos y Deportes en Vivo</h2>
+    </div>
+    <div id="sports-channels" class="space-y-2"></div>
+  </div>
+
+  <!-- TAB 4: DRAMABOX / NOVELAS -->
+  <div id="tab-dramabox" class="hidden flex-1 flex flex-col overflow-y-auto p-4 space-y-3">
+    <div class="flex justify-between items-center">
+      <div>
+        <h2 class="text-base font-extrabold text-white">DRAMABOX</h2>
+        <p class="text-[11px] text-[#ff5e00] font-semibold">Series cortas y exclusivas</p>
+      </div>
+      <input type="text" id="drama-search" placeholder="Buscar..." class="bg-[#1a1a1a] rounded-lg px-3 py-1.5 text-xs w-36 outline-none">
+    </div>
+    <div id="drama-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5"></div>
+  </div>
+
+  <!-- TAB 5: AJUSTES (TARJETA NARANJA DE CUENTA) -->
+  <div id="tab-ajustes" class="hidden flex-1 overflow-y-auto p-4 space-y-5">
+    <!-- Tarjeta Naranja Estilo MASTV -->
+    <div class="bg-gradient-to-r from-[#ff5e00] to-orange-500 rounded-2xl p-5 shadow-lg flex justify-between items-center">
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="set-username" class="font-extrabold text-lg">Usuario</span>
+          <span id="set-status" class="bg-amber-300 text-black text-[10px] font-black px-2 py-0.5 rounded-full uppercase">ACTIVO</span>
+        </div>
+        <p class="text-xs text-orange-100 mt-1">Vence: <b id="set-exp">--/--/----</b></p>
+        <p class="text-xs text-orange-100">Dispositivos: <b id="set-cons">0/1</b> en uso</p>
+      </div>
+      <div class="text-center pl-4 border-l border-orange-300/40">
+        <span id="set-days" class="block text-3xl font-black leading-none">--</span>
+        <span class="text-[11px] text-orange-100">días</span>
+      </div>
+    </div>
+
+    <div class="space-y-2">
+      <p class="text-[11px] font-bold text-zinc-500 uppercase">Reproductor y Cuenta</p>
+      <div class="bg-[#161616] rounded-2xl divide-y divide-zinc-800/80 text-xs">
+        <div onclick="refreshCache()" class="p-3.5 flex items-center justify-between cursor-pointer hover:bg-zinc-800/50">
+          <div class="flex items-center gap-3"><i class="fa-solid fa-rotate text-emerald-400 text-base"></i><div><p class="font-bold">Actualizar listas de contenido</p><p class="text-zinc-500 text-[11px]">Canales, películas y series</p></div></div>
+          <i class="fa-solid fa-chevron-right text-zinc-600"></i>
+        </div>
+        <div class="p-3.5 flex items-center justify-between">
+          <div class="flex items-center gap-3"><i class="fa-solid fa-server text-sky-400 text-base"></i><div><p class="font-bold">Servidor conectado</p><p class="text-zinc-500 text-[11px]">En uso: Mas tv</p></div></div>
+        </div>
+        <div onclick="localStorage.removeItem('iptv_creds');alert('Caché limpiado')" class="p-3.5 flex items-center justify-between cursor-pointer hover:bg-zinc-800/50">
+          <div class="flex items-center gap-3"><i class="fa-solid fa-broom text-amber-400 text-base"></i><div><p class="font-bold">Limpiar Caché</p><p class="text-zinc-500 text-[11px]">Borrar datos guardados localmente</p></div></div>
+          <i class="fa-solid fa-chevron-right text-zinc-600"></i>
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-logout" class="w-full bg-[#ff5e00] hover:bg-orange-600 text-white font-bold py-3.5 rounded-xl uppercase text-sm tracking-wider shadow-lg">Cerrar Sesión</button>
+    <p class="text-center text-[11px] text-zinc-600">MASTV Web Player v1.1</p>
+  </div>
+
+  <!-- BARRA DE NAVEGACIÓN INFERIOR FIJA -->
+  <nav class="fixed bottom-0 inset-x-0 bg-[#111111] border-t border-zinc-800 h-16 flex justify-around items-center z-30 text-[10px] font-bold">
+    <button onclick="switchTab('inicio')" id="nav-inicio" class="flex flex-col items-center gap-1 tab-active"><i class="fa-solid fa-house text-lg"></i><span>INICIO</span></button>
+    <button onclick="switchTab('vivo')" id="nav-vivo" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-tv text-lg"></i><span>VIVO</span></button>
+    <button onclick="switchTab('partidos')" id="nav-partidos" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-trophy text-lg"></i><span>PARTIDOS</span></button>
+    <button onclick="switchTab('dramabox')" id="nav-dramabox" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-clapperboard text-lg"></i><span>DRAMABOX</span></button>
+    <button onclick="switchTab('ajustes')" id="nav-ajustes" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-gear text-lg"></i><span>AJUSTES</span></button>
+  </nav>
+</div>
+
+<!-- MODAL REPRODUCTOR VOD / SERIES -->
+<div id="media-modal" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-3">
+  <div class="bg-[#161616] border border-zinc-800 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="px-4 py-3 border-b border-zinc-800 flex justify-between items-center">
+      <h3 id="modal-title" class="font-bold text-sm text-[#ff5e00] truncate"></h3>
+      <button onclick="closeMediaModal()" class="text-zinc-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div id="modal-body" class="p-4 overflow-y-auto text-sm"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
