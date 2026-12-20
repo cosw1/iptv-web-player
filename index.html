@@ -101,22 +101,35 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
       </div>
     </div>
   </div>
-  <!-- TAB 2: VIVO (REPRODUCTOR ARRIBA + CATEGORÍAS IZQ + CANALES DER) -->
-  <div id="tab-vivo" class="hidden flex-1 flex flex-col h-[calc(100vh-4rem)] overflow-hidden">
-    <div class="bg-black w-full aspect-video max-h-[38vh] relative shrink-0 border-b border-zinc-800">
-      <video id="video-player" controls autoplay playsinline class="w-full h-full bg-black"></video>
-      <div class="absolute top-2 left-3 bg-black/60 px-2 py-0.5 rounded text-[10px] font-bold text-[#ff5e00]" id="live-badge">MASTV EN VIVO</div>
+    <!-- TAB 2: VIVO EXACTO ESTILO MASTVPLAYER -->
+  <div id="tab-vivo" class="hidden flex-1 flex flex-col h-[calc(100vh-4rem)] overflow-hidden bg-[#0b0b0b]">
+    <!-- Reproductor Fijo Arriba -->
+    <div class="bg-black w-full aspect-video max-h-[36vh] relative shrink-0 border-b border-zinc-900">
+      <video id="video-player" controls autoplay playsinline class="w-full h-full bg-black object-contain"></video>
+      <div id="live-badge" class="absolute top-2.5 left-3 bg-black/70 backdrop-blur px-2.5 py-1 rounded-md text-[10px] font-bold text-[#ff5e00] pointer-events-none">MASTV EN VIVO</div>
     </div>
-    <div class="bg-[#141414] px-3 py-2 border-b border-zinc-800 flex justify-between items-center gap-2 shrink-0">
-      <span id="active-cat-label" class="text-xs font-bold text-[#ff5e00] truncate">CANALES EN VIVO</span>
-      <input type="text" id="live-search" placeholder="Buscar canal..." class="bg-[#222] rounded-lg px-2.5 py-1 text-xs w-36 outline-none">
+
+    <!-- Barra de Categoría Activa + Lupa -->
+    <div class="bg-[#121212] px-3.5 py-2.5 border-b border-zinc-800/90 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span id="active-cat-label" class="text-xs font-extrabold uppercase tracking-wide text-white truncate">BOLIVIA</span>
+        <i class="fa-solid fa-chevron-right text-[10px] text-zinc-500"></i>
+      </div>
+      <div class="flex items-center gap-2">
+        <input type="text" id="live-search" placeholder="Buscar canal..." class="hidden bg-[#1e1e1e] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs w-36 outline-none focus:border-[#ff5e00]">
+        <button onclick="document.getElementById('live-search').classList.toggle('hidden');document.getElementById('live-search').focus()" class="text-zinc-300 hover:text-[#ff5e00] p-1">
+          <i class="fa-solid fa-magnifying-glass text-sm"></i>
+        </button>
+      </div>
     </div>
+
+    <!-- Dos Columnas con Scroll Independiente -->
     <div class="flex-1 flex overflow-hidden">
-      <aside class="w-2/5 sm:w-56 bg-[#0f0f0f] border-r border-zinc-800 overflow-y-auto">
-        <ul id="live-cats" class="divide-y divide-zinc-900 text-xs"></ul>
+      <aside class="w-[38%] sm:w-56 bg-[#0d0d0d] border-r border-zinc-900 overflow-y-auto no-scrollbar">
+        <ul id="live-cats" class="divide-y divide-zinc-900/90 text-[11px]"></ul>
       </aside>
-      <div class="flex-1 bg-[#121212] overflow-y-auto">
-        <ul id="live-channels" class="divide-y divide-zinc-800/70 text-xs"></ul>
+      <div class="flex-1 bg-[#111111] overflow-y-auto no-scrollbar">
+        <ul id="live-channels" class="divide-y divide-zinc-800/60 text-xs"></ul>
       </div>
     </div>
   </div>

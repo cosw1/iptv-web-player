@@ -99,17 +99,21 @@ async function switchHomeSub(type) {
     });
 }
 async function initLive() {
-    const cats = await callApi({ action: 'get_live_categories' });
-    const ul = document.getElementById('live-cats'); ul.innerHTML = '';
+    const cats = await callApi({ action: "get_live_categories" });
+    const ul = document.getElementById("live-cats"); ul.innerHTML = "";
     if (!Array.isArray(cats)) return;
     cats.forEach((c, idx) => {
-        const li = document.createElement('li');
+        const li = document.createElement("li");
         li.textContent = c.category_name;
-        li.className = 'px-3 py-3 cursor-pointer hover:bg-zinc-800 truncate font-semibold text-zinc-300';
+        li.className = "px-3 py-3.5 cursor-pointer hover:bg-zinc-900 font-bold uppercase text-zinc-400 leading-tight transition";
         li.onclick = () => {
-            document.querySelectorAll('#live-cats li').forEach(x => x.classList.remove('bg-[#ff5e00]/20', 'text-[#ff5e00]', 'border-l-2', 'border-[#ff5e00]'));
-            li.classList.add('bg-[#ff5e00]/20', 'text-[#ff5e00]', 'border-l-2', 'border-[#ff5e00]');
-            document.getElementById('active-cat-label').textContent = c.category_name;
+            document.querySelectorAll("#live-cats li").forEach(x => {
+                x.classList.remove("bg-[#1a120b]", "text-[#ff5e00]", "border-l-4", "border-[#ff5e00]");
+                x.classList.add("text-zinc-400");
+            });
+            li.classList.remove("text-zinc-400");
+            li.classList.add("bg-[#1a120b]", "text-[#ff5e00]", "border-l-4", "border-[#ff5e00]");
+            document.getElementById("active-cat-label").textContent = c.category_name;
             loadLiveChannels(c.category_id);
         };
         ul.appendChild(li);
@@ -118,33 +122,46 @@ async function initLive() {
 }
 
 async function loadLiveChannels(catId) {
-    const list = await callApi({ action: 'get_live_streams', category_id: catId });
+    const ul = document.getElementById("live-channels");
+    ul.innerHTML = "<li class=\"p-4 text-zinc-500 text-xs\">Cargando canales...</li>";
+    const list = await callApi({ action: "get_live_streams", category_id: catId });
     liveChannels = Array.isArray(list) ? list : [];
     renderLiveChannels(liveChannels);
 }
 
 function renderLiveChannels(list) {
-    const ul = document.getElementById('live-channels'); ul.innerHTML = '';
+    const ul = document.getElementById("live-channels"); ul.innerHTML = "";
     list.forEach((ch, idx) => {
-        const li = document.createElement('li');
-        li.className = 'flex items-center gap-2.5 px-3 py-2.5 cursor-pointer hover:bg-zinc-800/80';
-        li.innerHTML = `<span class="text-zinc-500 font-bold w-5">${idx + 1}</span><img src="${ch.stream_icon || ''}" onerror="this.style.display='none'" class="w-8 h-8 object-contain bg-zinc-900 rounded p-0.5"><span class="truncate font-semibold">${ch.name}</span>`;
-        li.onclick = () => playLive(ch);
+        const li = document.createElement("li");
+        li.className = "flex items-center gap-2.5 px-3 py-2.5 cursor-pointer hover:bg-zinc-800/70 transition";
+        li.innerHTML = `<span class="text-zinc-500 font-bold text-[11px] w-5 text-right shrink-0">${idx + 1}</span>
+            <div class="w-9 h-9 rounded-lg bg-white/95 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                <img src="${ch.stream_icon || ""}" onerror="this.src='https://placeholder.com" class="w-full h-full object-contain">
+            </div>
+            <span class="font-bold text-zinc-100 text-xs leading-snug line-clamp-2">${ch.name}</span>`;
+        li.onclick = () => {
+            document.querySelectorAll("#live-channels li").forEach(x => x.classList.remove("bg-[#ff5e00]/15"));
+            li.classList.add("bg-[#ff5e00]/15");
+            playLive(ch);
+        };
         ul.appendChild(li);
     });
 }
 
-document.getElementById('live-search').oninput = (e) => {
+document.getElementById("live-search").oninput = (e) => {
     const q = e.target.value.toLowerCase();
-    renderLiveChannels(liveChannels.filter(c => (c.name || '').toLowerCase().includes(q)));
+    renderLiveChannels(liveChannels.filter(c => (c.name || "").toLowerCase().includes(q)));
 };
 
 function playLive(ch) {
-    const v = document.getElementById('video-player'), url = `${session.dns}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
-    document.getElementById('live-badge').textContent = 'EN VIVO: ' + ch.name;
+    const v = document.getElementById("video-player");
+    const url = `${session.dns}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
+    document.getElementById("live-badge").textContent = "● " + ch.name;
     if (hls) hls.destroy();
     if (Hls.isSupported()) {
-        hls = new Hls(); hls.loadSource(url); hls.attachMedia(v);
+        hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+        hls.loadSource(url);
+        hls.attachMedia(v);
         hls.on(Hls.Events.MANIFEST_PARSED, () => v.play());
     } else { v.src = url; v.play(); }
 }
