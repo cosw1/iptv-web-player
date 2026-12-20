@@ -1,5 +1,13 @@
 {
-  "appId": "com.cosw1.mastv",
-  "appName": "MASTV",
-  "webDir": "www"
+    "appId": "com.cosw1.mastv",
+    "appName": "MASTV",
+    "webDir": "www",
+    "plugins": {
+        "CapacitorHttp": {
+            "enabled": true
+        }
+    },
+    "server": {
+        "cleartext": true
+    }
 }
