@@ -116,7 +116,7 @@ async function launchNativePlayer(url, title) {
 }
 async function openMovie(m) {
     const ext = m.container_extension || "mp4";
-    const url = `${DNS}/movie/${session.username}/${session.password}/${m.stream_id}.${ext}`;
+    const url = (m.direct_source && m.direct_source.startsWith("http")) ? m.direct_source : `${DNS}/movie/${session.username}/${session.password}/${m.stream_id}.${ext}`;
     if (await launchNativePlayer(url, m.name)) return;
     document.getElementById("modal-title").textContent = m.name;
     document.getElementById("modal-body").innerHTML = `<video controls autoplay playsinline class="w-full aspect-video bg-black rounded-xl mb-3" src="${url}"></video>`;
@@ -176,7 +176,7 @@ function renderLive(list) {
 }
 
 async function playLive(ch) {
-    const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
+    const url = (ch.direct_source && ch.direct_source.startsWith("http")) ? ch.direct_source : `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}`;
     document.getElementById("live-badge").textContent = "● " + ch.name;
     if (await launchNativePlayer(url, ch.name)) return;
     const v = document.getElementById("video-player");
