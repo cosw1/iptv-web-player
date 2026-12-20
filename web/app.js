@@ -222,7 +222,7 @@ function renderLiveChannels(list) {
 }
 document.getElementById('live-search').oninput = (e) => renderLiveChannels(liveChannels.filter(c => (c.name || '').toLowerCase().includes(e.target.value.toLowerCase())));
 function playLive(ch) {
-    const v = document.getElementById('video-player'), url = `${session.dns}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
+    const v = document.getElementById('video-player'), url = `${session.dns}/live/${session.username}/${session.password}/${ch.stream_id}.ts`;
     document.getElementById('live-badge').textContent = 'EN VIVO: ' + ch.name;
     if (hls) hls.destroy();
     if (Hls.isSupported()) { hls = new Hls(); hls.loadSource(url); hls.attachMedia(v); hls.on(Hls.Events.MANIFEST_PARSED, () => v.play()); }

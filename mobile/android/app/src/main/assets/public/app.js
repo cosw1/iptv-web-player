@@ -171,7 +171,7 @@ function renderLive(list) {
 }
 
 async function playLive(ch) {
-    const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
+    const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.ts`;
     document.getElementById("live-badge").textContent = "● " + ch.name;
     if (await launchNativePlayer(url, ch.name)) return;
     const v = document.getElementById("video-player");
