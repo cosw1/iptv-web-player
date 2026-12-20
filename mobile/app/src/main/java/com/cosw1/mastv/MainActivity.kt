@@ -71,7 +71,7 @@ suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
         setRequestProperty("User-Agent", "IPTVSmartersPlayer/1.0")
         connectTimeout = 12000; readTimeout = 12000
     }
-    conn.inputStream.bufferedReader().use { it.readText() }
+    (if (conn.responseCode in 200..299) conn.inputStream else (conn.errorStream ?: throw Exception("Usuario o clave inválidos"))).bufferedReader().use { it.readText() }
 }
 
 @OptIn(UnstableApi::class)
