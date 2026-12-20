@@ -82,35 +82,62 @@ async function loadHomeItems(catId) {
     });
 }
 
-function openMovie(m) {
-    const ext = m.container_extension || "mp4";
-    const url = `${DNS}/movie/${session.username}/${session.password}/${m.stream_id}.${ext}`;
-    const vlc = `intent://${url.replace(/^https?:\/\//, "")}#Intent;scheme=http;package=org.videolan.vlc;end`;
-    document.getElementById("modal-title").textContent = m.name;
-    document.getElementById("modal-body").innerHTML = `
-        <video controls autoplay playsinline class="w-full aspect-video bg-black rounded-xl mb-3" src="${url}"></video>
-        <div class="grid grid-cols-2 gap-2">
-            <a href="${vlc}" class="bg-[#ff5e00] text-white font-bold py-3 rounded-xl text-center text-xs">Abrir en VLC</a>
-            <button onclick="closeMediaModal()" class="bg-zinc-800 text-white font-bold py-3 rounded-xl text-xs">Volver</button>
-        </div>`;
-    document.getElementById("media-modal").classList.remove("hidden");
+const InternalVlc = window.Capacitor ? window.Capacitor.registerPlugin("InternalVlc") : null;
+
+async function launchNativePlayer(url, title) {
+    const engine = localStorage.getItem("mastv_player") || "vlc";
+    try {
+        if (engine === "vlc" && InternalVlc) {
+            await InternalVlc.play({ url: url });
+            return true;
+        }
+        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorVideoPlayer) {
+            await window.Capacitor.Plugins.CapacitorVideoPlayer.initPlayer({
+                mode: "fullscreen", url: url, playerId: "fullscreen", componentTag: "div",
+                title: title || "MASTV", headers: { "User-Agent": "IPTVSmartersPlayer/1.0" }
+            });
+            return true;
+        }
+        if (InternalVlc) {
+            await InternalVlc.play({ url: url });
+            return true;
+        }
+    } catch (e) {
+        alert("Error reproductor: " + (e.message || e));
+    }
+    return false;
 }
 
+async function openMovie(m) {
+    const ext = m.container_extension || "mp4";
+    const url = `${DNS}/movie/${session.username}/${session.password}/${m.stream_id}.${ext}`;
+    if (await launchNativePlayer(url, m.name)) return;
+    document.getElementById("modal-title").textContent = m.name;
+    document.getElementById("modal-body").innerHTML = `<video controls autoplay playsinline class="w-full aspect-video bg-black rounded-xl mb-3" src="${url}"></video>`;
+    document.getElementById("media-modal").classList.remove("hidden");
+}
 async function openSeries(s) {
     document.getElementById("modal-title").textContent = s.name;
-    const b = document.getElementById("modal-body"); b.innerHTML = "Cargando...";
+    const b = document.getElementById("modal-body"); b.innerHTML = "Cargando episodios...";
     document.getElementById("media-modal").classList.remove("hidden");
     const data = await xtream(`&action=get_series_info&series_id=${s.series_id}`);
     let html = `<div id="sp-box"></div>`;
     for (const sea in (data.episodes || {})) {
         html += `<h4 class="font-bold text-[#ff5e00] my-2">Temporada ${sea}</h4><div class="grid grid-cols-3 gap-2">`;
         data.episodes[sea].forEach(ep => {
-            const u = `${DNS}/series/${session.username}/${session.password}/${ep.id}.${ep.container_extension || "mp4"}`;
-            html += `<button onclick="document.getElementById('sp-box').innerHTML='<video controls autoplay class=\\'w-full rounded-xl bg-black mb-3\\' src=\\'${u}\\'></video>'" class="bg-zinc-800 p-2 rounded-lg text-xs font-bold">Ep. ${ep.episode_num}</button>`;
+            const ext = ep.container_extension || "mp4";
+            const u = `${DNS}/series/${session.username}/${session.password}/${ep.id}.${ext}`;
+            const lbl = `${s.name} - Ep.${ep.episode_num}`.replace(/'/g, "");
+            html += `<button onclick="playSeriesItem('${u}','${lbl}')" class="bg-zinc-800 p-2.5 rounded-lg text-xs font-bold">Ep. ${ep.episode_num}</button>`;
         });
         html += `</div>`;
     }
     b.innerHTML = html;
+}
+
+async function playSeriesItem(u, lbl) {
+    if (await launchNativePlayer(u, lbl)) return;
+    document.getElementById("sp-box").innerHTML = `<video controls autoplay playsinline class="w-full rounded-xl bg-black mb-3" src="${u}"></video>`;
 }
 
 async function initLive() {
@@ -126,7 +153,6 @@ async function initLive() {
             const chs = await xtream(`&action=get_live_streams&category_id=${c.category_id}`);
             liveChannels = Array.isArray(chs) ? chs : [];
             renderLive(liveChannels);
-            if (i === 0 && liveChannels[0]) playLive(liveChannels[0]);
         };
         ul.appendChild(li);
         if (i === 0) li.click();
@@ -143,20 +169,12 @@ function renderLive(list) {
     });
 }
 
-function playLive(ch) {
-    const v = document.getElementById("video-player");
+async function playLive(ch) {
     const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
     document.getElementById("live-badge").textContent = "● " + ch.name;
-    if (hls) { hls.destroy(); hls = null; }
-    v.src = url;
-    v.muted = true;
-    v.play().then(() => { v.muted = false; }).catch(() => {
-        if (typeof Hls !== "undefined" && Hls.isSupported()) {
-            hls = new Hls({ enableWorker: false, lowLatencyMode: true });
-            hls.loadSource(url);
-            hls.attachMedia(v);
-            hls.on(Hls.Events.MANIFEST_PARSED, () => { v.muted = false; v.play().catch(()=>{}); });
-        }
-    });
+    if (await launchNativePlayer(url, ch.name)) return;
+    const v = document.getElementById("video-player");
+    v.src = url; v.play().catch(()=>{});
 }
+
 function closeMediaModal() { document.getElementById("modal-body").innerHTML = ""; document.getElementById("media-modal").classList.add("hidden"); }
