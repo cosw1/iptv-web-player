@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MASTV TV</string>
+    <string name="nav_live">TV</string>
+    <string name="nav_movies">Películas</string>
+    <string name="nav_series">Series</string>
+    <string name="nav_guide">Guía</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="download_channel_name">Descargas</string>
+    <string name="download_channel_desc">Progreso de las descargas de vídeo</string>
+    <string name="download_notification_title">Descargando %1$s</string>
+    <string name="download_notification_progress_unknown">Descarga en curso…</string>
+    <string name="download_hls_unsupported">Formato HLS: descarga no disponible</string>
+    <string name="download_waiting_wifi">En cola — esperando Wi-Fi</string>
+    <string name="download_error_network">Sin conexión estable</string>
+    <string name="download_error_save">No se pudo guardar el archivo</string>
+    <string name="download_error_no_space">Sin espacio en el dispositivo</string>
+    <string name="download_error_truncated">Descarga truncada</string>
+</resources>

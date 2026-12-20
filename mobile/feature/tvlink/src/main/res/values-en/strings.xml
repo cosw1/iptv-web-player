@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tvlink_title">Devices</string>
+    <string name="tvlink_remote_section">Control another TV</string>
+    <string name="tvlink_host_section">This device</string>
+
+    <string name="tvlink_scanning">Looking for TVs on the network…</string>
+    <string name="tvlink_connecting">Connecting…</string>
+    <string name="tvlink_enter_pin_hint">Enter the code shown on the TV</string>
+    <string name="tvlink_fail_unreachable">Couldn\'t connect. Is the TV on and on the same network?</string>
+    <string name="tvlink_fail_version">The TV runs a different app version. Update both.</string>
+    <string name="tvlink_fail_rejected">The TV rejected the pairing.</string>
+
+    <string name="tvlink_pin_field">6-digit code</string>
+    <string name="tvlink_pair">Pair</string>
+    <string name="tvlink_wrong_pin">Wrong code</string>
+
+    <string name="tvlink_manual">Enter IP manually</string>
+    <string name="tvlink_manual_host">IP address</string>
+    <string name="tvlink_manual_port">Port</string>
+    <string name="tvlink_connect">Connect</string>
+    <string name="tvlink_cancel">Cancel</string>
+    <string name="tvlink_paired_offline">Paired · not detected now</string>
+    <string name="tvlink_revoke">Remove</string>
+
+    <string name="tvlink_install_on_tv">Install the app on the TV</string>
+    <string name="tvlink_install_on_tv_sub">Send it to your Android TV from Google Play</string>
+    <string name="tvlink_install_title">Install on your Android TV</string>
+    <string name="tvlink_install_body">"Open in Google Play" opens the app\'s listing: use the arrow next to "Install" (or "Install on more devices") and pick your Android TV. The TV must be signed in with the same Google account as this phone. You can also search for the app directly in the TV\'s Play Store.</string>
+    <string name="tvlink_install_open_play">Open in Google Play</string>
+
+    <string name="tvlink_connected_to">Controlling %1$s</string>
+    <string name="tvlink_nothing_playing">Nothing playing</string>
+    <string name="tvlink_live">Live</string>
+    <string name="tvlink_sleep">Sleep timer</string>
+    <string name="tvlink_sleep_minutes">%1$d minutes</string>
+    <string name="tvlink_sleep_off">Off</string>
+
+    <string name="tvlink_host_enable">Allow control from other devices</string>
+    <string name="tvlink_host_on_sub">Control server running</string>
+    <string name="tvlink_host_off_sub">No one can control this device</string>
+    <string name="tvlink_host_error_sub">The control server could not start</string>
+    <string name="tvlink_port_sub">Listening on port %1$d</string>
+    <string name="tvlink_show_pin">Pair a device</string>
+    <string name="tvlink_pin_hint">Enter this code in the other app (expires in 3 min):</string>
+    <string name="tvlink_pin_hide">Hide code</string>
+
+    <string name="tvlink_service_channel">Device linking</string>
+    <string name="tvlink_service_title">Remote control active</string>
+    <string name="tvlink_service_text">Paired devices can control this screen</string>
+
+    <string name="tvlink_catalog">TV catalog</string>
+    <string name="tvlink_catalog_live">Live</string>
+    <string name="tvlink_catalog_vod">Movies</string>
+    <string name="tvlink_catalog_series">Series</string>
+    <string name="tvlink_catalog_search">Search on the TV…</string>
+    <string name="tvlink_catalog_favs">Favorites</string>
+    <string name="tvlink_catalog_all">All</string>
+    <string name="tvlink_catalog_uncat">Uncategorized</string>
+    <string name="tvlink_catalog_empty">No results on the TV</string>
+    <string name="tvlink_catalog_total">%1$d channels</string>
+    <string name="tvlink_catalog_loading">Loading…</string>
+    <string name="tvlink_now_playing_tag">Playing</string>
+    <string name="tvlink_back">Back</string>
+
+    <string name="tvlink_sources">TV sources</string>
+    <string name="tvlink_sources_active">Active</string>
+    <string name="tvlink_sources_channels">%1$d channels</string>
+    <string name="tvlink_sources_refresh">Re-sync</string>
+    <string name="tvlink_sources_set_active">Activate</string>
+    <string name="tvlink_sources_add">Add source</string>
+    <string name="tvlink_sources_sync_mine">Sync my list</string>
+    <string name="tvlink_sources_syncing">Syncing sources…</string>
+    <string name="tvlink_sync_pick_title">Send sources to the TV</string>
+    <string name="tvlink_sync_pick_hint">Choose which sources to copy</string>
+    <string name="tvlink_sync_local_file">local file on this phone (can\'t be sent)</string>
+    <string name="tvlink_sync_none">No sources on this device</string>
+    <string name="tvlink_sync_send">Sync</string>
+    <string name="tvlink_sources_empty">The TV has no sources</string>
+    <string name="tvlink_add_m3u">M3U playlist (URL)</string>
+    <string name="tvlink_add_xtream">Xtream account</string>
+    <string name="tvlink_add_name">Name (optional)</string>
+    <string name="tvlink_add_url">Playlist URL</string>
+    <string name="tvlink_add_server">Server (host:port)</string>
+    <string name="tvlink_add_user">Username</string>
+    <string name="tvlink_add_pass">Password</string>
+    <string name="tvlink_add_send">Add to TV</string>
+    <string name="tvlink_op_working">Importing… %1$d</string>
+    <string name="tvlink_op_done">Source ready on the TV</string>
+    <string name="tvlink_op_failed">Error: %1$s</string>
+    <string name="tvlink_error_invalid_url">Invalid URL</string>
+    <string name="tvlink_error_network">Couldn\'t reach the server</string>
+    <string name="tvlink_error_invalid_credentials">Wrong username or password</string>
+    <string name="tvlink_error_account_inactive">Account inactive</string>
+    <string name="tvlink_error_empty_playlist">Playlist is empty</string>
+    <string name="tvlink_error_not_found">Not found</string>
+    <string name="tvlink_error_unknown">Unknown error</string>
+    <string name="tvlink_host_address">Address: %1$s:%2$d</string>
+    <string name="tvlink_copy_address">Copy address</string>
+    <string name="tvlink_address_copied">Address copied</string>
+    <string name="tvlink_paired_online">Paired · online</string>
+    <string name="tvlink_unpair_title">Unpair TV?</string>
+    <string name="tvlink_unpair_confirm">\"%1$s\" will be removed from your paired devices.</string>
+    <string name="tvlink_revoke_title">Remove device?</string>
+    <string name="tvlink_revoke_confirm">\"%1$s\" will no longer be able to control this device.</string>
+    <string name="tvlink_cancel_connect">Cancel</string>
+    <string name="tvlink_remote_vol_down">Vol down</string>
+    <string name="tvlink_remote_vol_up">Vol up</string>
+    <string name="tvlink_remote_recall">Previous</string>
+    <string name="tvlink_remote_sleep">Sleep timer</string>
+    <string name="tvlink_remote_take_here">Bring here</string>
+    <string name="tvlink_remote_send_to_tv">Send to TV</string>
+    <string name="tvlink_remote_disconnect">Disconnect</string>
+    <string name="tvlink_playback_error_network">Network error on TV</string>
+    <string name="tvlink_playback_error_http">Server error on TV</string>
+    <string name="tvlink_playback_error_format">Unsupported format on TV</string>
+    <string name="tvlink_playback_error_codec">Unsupported codec on TV</string>
+    <string name="tvlink_playback_error_timeout">Stream timed out on TV</string>
+    <string name="tvlink_playback_error_missing">Channel or file unavailable on TV</string>
+    <string name="tvlink_playback_error_locked">Blocked by parental control</string>
+    <string name="tvlink_playback_error_cast_format">Unsupported Cast format</string>
+    <string name="tvlink_playback_error_generic">Playback error on TV</string>
+    <string name="tvlink_source_type_m3u_url">M3U playlist</string>
+    <string name="tvlink_source_type_m3u_file">M3U file</string>
+    <string name="tvlink_source_type_xtream">Xtream</string>
+    <string name="tvlink_cd_toggle_password">Show or hide password</string>
+    <string name="tvlink_clear_search">Clear search</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Los proveedores IPTV frecuentemente sirven streams HTTP. El usuario
+         añade explícitamente la fuente; no hay dominios precargados.
+         Justificación completa en docs/01-vision-y-arquitectura.md (ADR-005). -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

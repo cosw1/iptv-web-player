@@ -1,0 +1,19 @@
+<resources>
+    <string name="series_back">Volver</string>
+    <string name="series_cover_description">Póster de %1$s</string>
+    <string name="series_rating">Valoración %1$s</string>
+    <string name="series_seasons">Temporadas</string>
+    <string name="series_episodes">Episodios de la temporada %1$d</string>
+    <string name="series_episode_number">Episodio %1$d</string>
+    <string name="series_play_episode">Reproducir %1$s</string>
+    <string name="series_no_episodes">No hay episodios disponibles.</string>
+    <string name="series_duration">Duración: %1$s</string>
+    <string name="series_error_load">No se pudo cargar la serie.</string>
+    <string name="series_error_play">No se pudo abrir el episodio.</string>
+    <string name="series_episode_download">Descargar episodio</string>
+    <string name="series_episode_download_cancel">Cancelar descarga</string>
+    <string name="series_episode_downloaded">Episodio descargado</string>
+    <string name="series_error_download">No se pudo preparar la descarga del episodio</string>
+    <string name="series_download_delete_title">¿Eliminar descarga?</string>
+    <string name="series_download_delete_confirm">Se eliminará «%1$s» de las descargas y se borrará el fichero descargado.</string>
+</resources>

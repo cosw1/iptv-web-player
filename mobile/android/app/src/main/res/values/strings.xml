@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">MASTV</string>
-    <string name="title_activity_main">MASTV</string>
-    <string name="package_name">com.cosw1.mastv</string>
-    <string name="custom_url_scheme">com.cosw1.mastv</string>
-</resources>

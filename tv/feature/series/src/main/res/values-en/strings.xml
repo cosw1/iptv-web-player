@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="series_back">Back</string>
+    <string name="series_cover_description">Poster of %1$s</string>
+    <string name="series_rating">Rating %1$s</string>
+    <string name="series_seasons">Seasons</string>
+    <string name="series_episodes">Episodes of season %1$d</string>
+    <string name="series_episode_number">Episode %1$d</string>
+    <string name="series_play_episode">Play %1$s</string>
+    <string name="series_no_episodes">No episodes available.</string>
+    <string name="series_duration">Duration: %1$s</string>
+    <string name="series_error_load">Couldn\'t load the series.</string>
+    <string name="series_error_play">Couldn\'t open the episode.</string>
+    <string name="series_episode_download">Download episode</string>
+    <string name="series_episode_download_cancel">Cancel download</string>
+    <string name="series_episode_downloaded">Episode downloaded</string>
+    <string name="series_error_download">Could not prepare the episode download</string>
+    <string name="series_download_delete_title">Delete download?</string>
+    <string name="series_download_delete_confirm">"%1$s" will be removed from downloads and the downloaded file deleted.</string>
+</resources>

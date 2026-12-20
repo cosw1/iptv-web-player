@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ds_loading">Cargando…</string>
+    <string name="ds_retry">Reintentar</string>
+    <string name="ds_delete">Eliminar</string>
+    <string name="ds_cancel">Cancelar</string>
+    <string name="ds_ok">Aceptar</string>
+    <string name="ds_clear">Borrar</string>
+</resources>
