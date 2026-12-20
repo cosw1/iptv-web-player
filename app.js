@@ -228,16 +228,137 @@ function playLive(ch) {
     if (Hls.isSupported()) { hls = new Hls(); hls.loadSource(url); hls.attachMedia(v); hls.on(Hls.Events.MANIFEST_PARSED, () => v.play()); }
     else { v.src = url; v.play(); }
 }
+let sportsMatches = [], sportsSub = "horario", selectedDayOffset = 0;
+
 async function initPartidos() {
-    const cats = await callApi({ action: 'get_live_categories' }), box = document.getElementById('sports-channels');
+    const box = document.getElementById("sports-channels");
+    box.innerHTML = "<p class=\"text-center text-zinc-500 text-xs py-8\">Cargando cartelera deportiva...</p>";
+    const cats = await callApi({ action: "get_live_categories" });
     if (!Array.isArray(cats)) return;
-    const sc = cats.find(c => /deport|sport|futbol|espn/i.test(c.category_name)) || cats[0];
-    const chs = await callApi({ action: 'get_live_streams', category_id: sc.category_id }); box.innerHTML = '';
-    (chs || []).slice(0, 30).forEach(ch => {
-        const row = document.createElement('div'); row.className = 'bg-[#161616] border border-zinc-800 rounded-xl p-3 flex justify-between items-center cursor-pointer';
-        row.innerHTML = `<span class="text-xs font-bold">${ch.name}</span><span class="bg-[#ff5e00] px-2.5 py-1 rounded-lg text-[10px] font-bold">VER</span>`;
-        row.onclick = () => { switchTab('vivo'); playLive(ch); }; box.appendChild(row);
+    const sportCats = cats.filter(c => /evento|deport|sport|futbol|espn|fox|liga|nba|nfl/i.test(c.category_name));
+    const targetCats = sportCats.length ? sportCats.slice(0, 3) : [cats[0]];
+    let all = [];
+    for (const c of targetCats) {
+        const list = await callApi({ action: "get_live_streams", category_id: c.category_id });
+        if (Array.isArray(list)) all = all.concat(list.map(ch => ({ ...ch, _cat: c.category_name })));
+    }
+    sportsMatches = all.map(ch => parseSportChannel(ch));
+    buildDaysBar();
+    renderSportsView();
+}
+
+function parseSportChannel(ch) {
+    const raw = ch.name || "";
+    const timeMatch = raw.match(/(\d{1,2}:\d{2})/);
+    const time = timeMatch ? timeMatch[1] : "21:00";
+    let clean = raw.replace(/^\d+\s*[-:|]?\s*/, "").replace(/\d{1,2}:\d{2}/, "").trim();
+    let league = ch._cat.replace(/eventos\s*/i, "").trim() || "Deportes";
+    const leagueMatch = clean.match(/\(([^)]+)\)|\[([^\]]+)\]/);
+    if (leagueMatch) {
+        league = leagueMatch[1] || leagueMatch[2];
+        clean = clean.replace(leagueMatch[0], "").trim();
+    }
+    const vsParts = clean.split(/\s+(?:vs\.?|v\.?|contra|-)\s+/i);
+    const isFinished = /finalizado|terminado|end/i.test(raw);
+    return {
+        ch,
+        time,
+        league,
+        isLive: !isFinished,
+        teamA: vsParts[0] || clean,
+        teamB: vsParts[1] || ""
+    };
+}
+
+function switchSportsSub(sub) {
+    sportsSub = sub;
+    ["horario", "ligas", "dias"].forEach(t => {
+        const el = document.getElementById("sp-tab-" + t);
+        const active = t === sub;
+        el.className = active ? "pb-2.5 border-b-2 border-[#ff5e00] text-[#ff5e00]" : "pb-2.5 border-b-2 border-transparent text-zinc-400";
     });
+    document.getElementById("sports-days-bar").classList.toggle("hidden", sub !== "dias");
+    renderSportsView();
+}
+
+function buildDaysBar() {
+    const bar = document.getElementById("sports-days-bar");
+    const daysNames = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    bar.innerHTML = "";
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(Date.now() + i * 86400000);
+        const label = i === 0 ? "Hoy" : (i === 1 ? "Mañana" : daysNames[d.getDay()]);
+        const dateStr = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+        const btn = document.createElement("button");
+        btn.className = `px-3.5 py-2 rounded-xl border text-center shrink-0 transition ${i === selectedDayOffset ? "bg-[#1f140d] border-[#ff5e00] text-[#ff5e00]" : "bg-[#141414] border-zinc-800 text-zinc-400"}`;
+        btn.innerHTML = `<span class="block text-xs font-extrabold">${label}</span><span class="block text-[10px] opacity-80">${dateStr}</span>`;
+        btn.onclick = () => { selectedDayOffset = i; buildDaysBar(); renderSportsView(); };
+        bar.appendChild(btn);
+    }
+}
+
+function matchRowHtml(m) {
+    const badge = m.isLive
+        ? `<span class="bg-emerald-950 text-emerald-400 border border-emerald-800/60 text-[9px] font-black px-1.5 py-0.5 rounded uppercase">EN VIVO</span>`
+        : `<span class="text-zinc-500 text-[10px] font-bold">Finalizado</span>`;
+    const center = m.teamB
+        ? `<div class="flex items-center justify-center gap-1.5 text-xs font-bold text-white"><span class="truncate max-w-[105px]">${m.teamA}</span><span class="w-4 h-4 rounded-full bg-zinc-800 text-[9px] flex items-center justify-center shrink-0">⚽</span><span class="text-zinc-500 text-[10px]">vs</span><span class="w-4 h-4 rounded-full bg-zinc-800 text-[9px] flex items-center justify-center shrink-0">⚽</span><span class="truncate max-w-[105px]">${m.teamB}</span></div>`
+        : `<div class="text-xs font-extrabold text-white truncate">${m.teamA}</div>`;
+    return `
+      <div onclick="openSportMatch(${m.ch.stream_id})" class="py-3 px-1 flex items-center justify-between gap-2 cursor-pointer hover:bg-zinc-900/60 transition">
+        <div class="w-16 text-center shrink-0">
+          ${badge}
+          <span class="block text-xs font-bold text-zinc-300 mt-1">${m.time}</span>
+        </div>
+        <div class="flex-1 text-center min-w-0">
+          ${center}
+          <span class="block text-[10px] text-zinc-500 mt-0.5 truncate">${m.league}</span>
+        </div>
+        <button class="w-7 h-7 rounded-full ${m.isLive ? "bg-[#ff5e00]" : "bg-zinc-800"} text-white flex items-center justify-center shrink-0">
+          <svg class="w-3.5 h-3.5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+      </div>`;
+}
+
+function openSportMatch(streamId) {
+    const found = sportsMatches.find(m => m.ch.stream_id == streamId);
+    if (found) { switchTab("vivo"); playLive(found.ch); }
+}
+
+function renderSportsView() {
+    const box = document.getElementById("sports-channels");
+    if (!sportsMatches.length) { box.innerHTML = "<p class=\"text-center text-zinc-500 text-xs py-8\">Sin eventos disponibles</p>"; return; }
+    if (sportsSub === "ligas") {
+        const groups = {};
+        sportsMatches.forEach(m => { (groups[m.league] = groups[m.league] || []).push(m); });
+        box.innerHTML = Object.entries(groups).map(([lg, items], idx) => {
+            const liveCount = items.filter(x => x.isLive).length;
+            return `
+            <div class="py-2 border-none">
+              <div onclick="document.getElementById('lg-body-${idx}').classList.toggle('hidden')" class="bg-[#18110c] border border-[#ff5e00]/60 rounded-2xl px-3.5 py-3 flex items-center justify-between cursor-pointer">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center text-xs shrink-0">⚽</span>
+                  <span class="font-extrabold text-xs text-white truncate">${lg}</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  ${liveCount ? `<span class="bg-emerald-950 text-emerald-400 text-[9px] font-black px-2 py-0.5 rounded">${liveCount} EN VIVO</span>` : ""}
+                  <span class="w-5 h-5 rounded-full bg-[#ff5e00]/20 text-[#ff5e00] text-[10px] font-bold flex items-center justify-center">${items.length}</span>
+                  <span class="text-[#ff5e00] text-xs">▲</span>
+                </div>
+              </div>
+              <div id="lg-body-${idx}" class="divide-y divide-zinc-900 mt-1">${items.map(matchRowHtml).join("")}</div>
+            </div>`;
+        }).join("");
+    } else {
+        const liveList = sportsMatches.filter(m => m.isLive);
+        const finList = sportsMatches.filter(m => !m.isLive);
+        let html = liveList.map(matchRowHtml).join("");
+        if (finList.length) {
+            html += `<div class="py-2.5 text-center text-[10px] font-extrabold text-zinc-500 uppercase tracking-wider bg-zinc-950/60">🏴 PARTIDOS FINALIZADOS</div>`;
+            html += finList.map(matchRowHtml).join("");
+        }
+        box.innerHTML = html;
+    }
 }
 async function initDramabox() {
     const cats = await callApi({ action: 'get_series_categories' });
