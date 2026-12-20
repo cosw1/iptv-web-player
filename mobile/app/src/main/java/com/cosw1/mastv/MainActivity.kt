@@ -183,10 +183,10 @@ fun MastvMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(BgDark)) {
             when (currentTab) {
-                0 -> VodHomeScreen(selectedServer.url, username, password, false) { u, t -> fullscreenVideo = u to t; playUrl(u) }
+                0 -> ProVodHomeScreen(selectedServer.url, username, password, false, exoPlayer)
                 1 -> LiveTvScreen(selectedServer.url, username, password, m3uMap, exoPlayer) { playUrl(it) }
                 2 -> SportsScreen(selectedServer.url, username, password, m3uMap) { currentTab = 1; playUrl(it) }
-                3 -> VodHomeScreen(selectedServer.url, username, password, true) { u, t -> fullscreenVideo = u to t; playUrl(u) }
+                3 -> ProVodHomeScreen(selectedServer.url, username, password, true, exoPlayer)
                 4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); loggedIn = false }
             }
         }
