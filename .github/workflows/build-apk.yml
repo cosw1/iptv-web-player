@@ -1,4 +1,4 @@
-name: Compilar APKs Nativos (Mobile y Android TV)
+name: Compilar APK Mobile Nativo
 on:
   push:
     branches: [ main ]
@@ -23,22 +23,3 @@ jobs:
         with:
           name: MASTV-Mobile-Nativo-APK
           path: mobile/app/build/outputs/apk/debug/app-debug.apk
-
-  build-tv:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-      - name: Compilar APK Android TV Nativo
-        working-directory: tv
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug
-      - name: Subir APK Android TV
-        uses: actions/upload-artifact@v4
-        with:
-          name: MASTV-AndroidTV-Nativo-APK
-          path: tv/app/build/outputs/apk/debug/app-debug.apk
