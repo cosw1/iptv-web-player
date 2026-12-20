@@ -23,7 +23,8 @@ public class VlcPlayerActivity extends Activity {
         root.addView(layout, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         ArrayList<String> opts = new ArrayList<>();
-        opts.add("--network-caching=1500");
+        opts.add("--network-caching=2000");
+        opts.add("--http-reconnect");
         opts.add(":http-user-agent=IPTVSmartersPlayer/1.0");
         libVLC = new LibVLC(this, opts);
         mediaPlayer = new MediaPlayer(libVLC);
@@ -31,7 +32,7 @@ public class VlcPlayerActivity extends Activity {
         String url = getIntent().getStringExtra("url");
         if (url != null) {
             Media m = new Media(libVLC, Uri.parse(url));
-            m.setHWDecoderEnabled(true, false);
+            m.setHWDecoderEnabled(true, true);
             mediaPlayer.setMedia(m);
             m.release();
             mediaPlayer.play();

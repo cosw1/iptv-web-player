@@ -83,7 +83,7 @@ async function loadHomeItems(catId) {
 }
 
 async function launchNativePlayer(url, title) {
-    const engine = localStorage.getItem("mastv_player") || "exoplayer";
+    const engine = localStorage.getItem("mastv_player") || "vlc";
     const cap = window.Capacitor;
     if (engine === "vlc" && cap && cap.registerPlugin) {
         try {
@@ -95,12 +95,8 @@ async function launchNativePlayer(url, title) {
     if (cap && cap.Plugins && cap.Plugins.CapacitorVideoPlayer) {
         try {
             await cap.Plugins.CapacitorVideoPlayer.initPlayer({
-                mode: "fullscreen",
-                url: url,
-                playerId: "fullscreen",
-                componentTag: "div",
-                title: title || "MASTV",
-                headers: { "User-Agent": "IPTVSmartersPlayer/1.0" }
+                mode: "fullscreen", url: url, playerId: "fullscreen", componentTag: "div",
+                title: title || "MASTV", headers: { "User-Agent": "IPTVSmartersPlayer/1.0" }
             });
             return true;
         } catch (e) {}
