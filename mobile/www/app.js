@@ -1,4 +1,4 @@
-const DNS = "http://mtv.bo:80";
+let DNS = "http://mtv.bo:80";
 let session = { username: "", password: "", info: {} };
 let homeType = "vod", homeItems = [], liveChannels = [], hls = null;
 
@@ -17,6 +17,7 @@ document.getElementById("login-form").onsubmit = async (e) => {
     e.preventDefault();
     const err = document.getElementById("login-error"), btn = document.getElementById("btn-login");
     err.classList.add("hidden"); btn.textContent = "Conectando...";
+    DNS = document.getElementById("server").value;
     session.username = document.getElementById("username").value.trim();
     session.password = document.getElementById("password").value.trim();
     try {
