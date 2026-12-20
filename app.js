@@ -105,43 +105,45 @@ async function initLive() {
     cats.forEach((c, idx) => {
         const li = document.createElement("li");
         li.textContent = c.category_name;
-        li.className = "px-3 py-3.5 cursor-pointer hover:bg-zinc-900 font-bold uppercase text-zinc-400 leading-tight transition";
+        li.style.cssText = "padding:14px 12px;cursor:pointer;font-weight:700;text-transform:uppercase;color:#a1a1aa;border-left:4px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
         li.onclick = () => {
             document.querySelectorAll("#live-cats li").forEach(x => {
-                x.classList.remove("bg-[#1a120b]", "text-[#ff5e00]", "border-l-4", "border-[#ff5e00]");
-                x.classList.add("text-zinc-400");
+                x.style.borderLeft = "4px solid transparent";
+                x.style.backgroundColor = "transparent";
+                x.style.color = "#a1a1aa";
             });
-            li.classList.remove("text-zinc-400");
-            li.classList.add("bg-[#1a120b]", "text-[#ff5e00]", "border-l-4", "border-[#ff5e00]");
+            li.style.borderLeft = "4px solid #ff5e00";
+            li.style.backgroundColor = "#1f140d";
+            li.style.color = "#ff5e00";
             document.getElementById("active-cat-label").textContent = c.category_name;
-            loadLiveChannels(c.category_id);
+            document.getElementById("live-search").value = "";
+            loadLiveChannels(c.category_id, true);
         };
         ul.appendChild(li);
         if (idx === 0) li.click();
     });
 }
-
-async function loadLiveChannels(catId) {
+async function loadLiveChannels(catId, autoPlay = false) {
     const ul = document.getElementById("live-channels");
-    ul.innerHTML = "<li class=\"p-4 text-zinc-500 text-xs\">Cargando canales...</li>";
+    ul.innerHTML = "<li class=\"p-4 text-zinc-500 text-xs\">Cargando...</li>";
     const list = await callApi({ action: "get_live_streams", category_id: catId });
     liveChannels = Array.isArray(list) ? list : [];
     renderLiveChannels(liveChannels);
+    if (autoPlay && liveChannels[0]) playLive(liveChannels[0]);
 }
-
 function renderLiveChannels(list) {
     const ul = document.getElementById("live-channels"); ul.innerHTML = "";
     list.forEach((ch, idx) => {
         const li = document.createElement("li");
-        li.className = "flex items-center gap-2.5 px-3 py-2.5 cursor-pointer hover:bg-zinc-800/70 transition";
+        li.className = "flex items-center gap-2.5 px-2.5 py-2.5 cursor-pointer hover:bg-zinc-800/80 transition";
         li.innerHTML = `<span class="text-zinc-500 font-bold text-[11px] w-5 text-right shrink-0">${idx + 1}</span>
-            <div class="w-9 h-9 rounded-lg bg-white/95 p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                <img src="${ch.stream_icon || ""}" onerror="this.src='https://placeholder.com" class="w-full h-full object-contain">
+            <div class="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                <img src="${ch.stream_icon || ""}" onerror="this.style.display='none'" class="w-full h-full object-contain">
             </div>
-            <span class="font-bold text-zinc-100 text-xs leading-snug line-clamp-2">${ch.name}</span>`;
+            <span class="font-bold text-white text-xs truncate">${ch.name}</span>`;
         li.onclick = () => {
-            document.querySelectorAll("#live-channels li").forEach(x => x.classList.remove("bg-[#ff5e00]/15"));
-            li.classList.add("bg-[#ff5e00]/15");
+            document.querySelectorAll("#live-channels li").forEach(x => x.classList.remove("bg-[#ff5e00]/20"));
+            li.classList.add("bg-[#ff5e00]/20");
             playLive(ch);
         };
         ul.appendChild(li);
@@ -157,15 +159,17 @@ function playLive(ch) {
     const v = document.getElementById("video-player");
     const url = `${session.dns}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
     document.getElementById("live-badge").textContent = "● " + ch.name;
-    if (hls) hls.destroy();
+    if (hls) { hls.destroy(); hls = null; }
     if (Hls.isSupported()) {
-        hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+        hls = new Hls({ enableWorker: true, lowLatencyMode: true, maxBufferLength: 15, maxMaxBufferLength: 30 });
         hls.loadSource(url);
         hls.attachMedia(v);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => v.play());
-    } else { v.src = url; v.play(); }
+        hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(()=>{}));
+    } else {
+        v.src = url;
+        v.muted=true;v.play().then(()=>{v.muted=false;}).catch(()=>{});
+    }
 }
-
 async function initPartidos() {
     const cats = await callApi({ action: 'get_live_categories' });
     const box = document.getElementById('sports-channels');

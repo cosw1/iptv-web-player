@@ -6,7 +6,7 @@
 <title>MASTV Web Player</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-<link rel="stylesheet" href="https://cloudflare.com://cloudflare.com">
+<link rel="stylesheet" href="https://cdnjs.https://cloudflare.com">
 <style>
 body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-serif}
 .no-scrollbar::-webkit-scrollbar{display:none}
@@ -102,37 +102,32 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
     </div>
   </div>
     <!-- TAB 2: VIVO EXACTO ESTILO MASTVPLAYER -->
-  <div id="tab-vivo" class="hidden flex-1 flex flex-col h-[calc(100vh-4rem)] overflow-hidden bg-[#0b0b0b]">
-    <!-- Reproductor Fijo Arriba -->
-    <div class="bg-black w-full aspect-video max-h-[36vh] relative shrink-0 border-b border-zinc-900">
-      <video id="video-player" controls autoplay playsinline class="w-full h-full bg-black object-contain"></video>
-      <div id="live-badge" class="absolute top-2.5 left-3 bg-black/70 backdrop-blur px-2.5 py-1 rounded-md text-[10px] font-bold text-[#ff5e00] pointer-events-none">MASTV EN VIVO</div>
+  <div id="tab-vivo" class="hidden fixed inset-x-0 top-0 bottom-16 z-20 flex flex-col bg-[#0b0b0b] overflow-hidden">
+  <div class="w-full aspect-video bg-black relative shrink-0 border-b border-zinc-900">
+    <video id="video-player" controls autoplay playsinline class="w-full h-full bg-black object-contain"></video>
+    <div id="live-badge" class="absolute top-2.5 left-3 bg-black/75 px-2.5 py-0.5 rounded text-[10px] font-bold text-[#ff5e00] pointer-events-none">MASTV EN VIVO</div>
+  </div>
+  <div class="bg-[#121212] px-3.5 py-2.5 border-b border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-1.5 min-w-0">
+      <span id="active-cat-label" class="text-xs font-extrabold uppercase tracking-wide text-white truncate">BOLIVIA</span>
+      <span class="text-zinc-500 text-xs font-bold">&gt;</span>
     </div>
-
-    <!-- Barra de Categoría Activa + Lupa -->
-    <div class="bg-[#121212] px-3.5 py-2.5 border-b border-zinc-800/90 flex items-center justify-between gap-2 shrink-0">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <span id="active-cat-label" class="text-xs font-extrabold uppercase tracking-wide text-white truncate">BOLIVIA</span>
-        <i class="fa-solid fa-chevron-right text-[10px] text-zinc-500"></i>
-      </div>
-      <div class="flex items-center gap-2">
-        <input type="text" id="live-search" placeholder="Buscar canal..." class="hidden bg-[#1e1e1e] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs w-36 outline-none focus:border-[#ff5e00]">
-        <button onclick="document.getElementById('live-search').classList.toggle('hidden');document.getElementById('live-search').focus()" class="text-zinc-300 hover:text-[#ff5e00] p-1">
-          <i class="fa-solid fa-magnifying-glass text-sm"></i>
-        </button>
-      </div>
-    </div>
-
-    <!-- Dos Columnas con Scroll Independiente -->
-    <div class="flex-1 flex overflow-hidden">
-      <aside class="w-[38%] sm:w-56 bg-[#0d0d0d] border-r border-zinc-900 overflow-y-auto no-scrollbar">
-        <ul id="live-cats" class="divide-y divide-zinc-900/90 text-[11px]"></ul>
-      </aside>
-      <div class="flex-1 bg-[#111111] overflow-y-auto no-scrollbar">
-        <ul id="live-channels" class="divide-y divide-zinc-800/60 text-xs"></ul>
-      </div>
+    <div class="flex items-center gap-2">
+      <input type="text" id="live-search" placeholder="Buscar canal..." class="hidden bg-[#1e1e1e] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs w-40 text-white outline-none focus:border-[#ff5e00]">
+      <button type="button" onclick="const s=document.getElementById('live-search');s.classList.toggle('hidden');if(!s.classList.contains('hidden'))s.focus();" class="text-zinc-200 hover:text-[#ff5e00] p-1">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      </button>
     </div>
   </div>
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+    <aside class="w-[38%] h-full bg-[#0d0d0d] border-r border-zinc-900 overflow-y-auto">
+      <ul id="live-cats" class="divide-y divide-zinc-900 text-[11px] pb-8"></ul>
+    </aside>
+    <div class="w-[62%] h-full bg-[#111111] overflow-y-auto">
+      <ul id="live-channels" class="divide-y divide-zinc-800/70 text-xs pb-8"></ul>
+    </div>
+  </div>
+</div>
 
   <!-- TAB 3: PARTIDOS / DEPORTES -->
   <div id="tab-partidos" class="hidden flex-1 flex flex-col overflow-y-auto p-4 space-y-4">
@@ -196,12 +191,12 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
 
   <!-- BARRA DE NAVEGACIÓN INFERIOR FIJA -->
   <nav class="fixed bottom-0 inset-x-0 bg-[#111111] border-t border-zinc-800 h-16 flex justify-around items-center z-30 text-[10px] font-bold">
-    <button onclick="switchTab('inicio')" id="nav-inicio" class="flex flex-col items-center gap-1 tab-active"><i class="fa-solid fa-house text-lg"></i><span>INICIO</span></button>
-    <button onclick="switchTab('vivo')" id="nav-vivo" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-tv text-lg"></i><span>VIVO</span></button>
-    <button onclick="switchTab('partidos')" id="nav-partidos" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-trophy text-lg"></i><span>PARTIDOS</span></button>
-    <button onclick="switchTab('dramabox')" id="nav-dramabox" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-clapperboard text-lg"></i><span>DRAMABOX</span></button>
-    <button onclick="switchTab('ajustes')" id="nav-ajustes" class="flex flex-col items-center gap-1 text-zinc-500"><i class="fa-solid fa-gear text-lg"></i><span>AJUSTES</span></button>
-  </nav>
+  <button onclick="switchTab('inicio')" id="nav-inicio" class="flex flex-col items-center gap-1 tab-active"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span>INICIO</span></button>
+  <button onclick="switchTab('vivo')" id="nav-vivo" class="flex flex-col items-center gap-1 text-zinc-500"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/></svg><span>VIVO</span></button>
+  <button onclick="switchTab('partidos')" id="nav-partidos" class="flex flex-col items-center gap-1 text-zinc-500"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg><span>PARTIDOS</span></button>
+  <button onclick="switchTab('dramabox')" id="nav-dramabox" class="flex flex-col items-center gap-1 text-zinc-500"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg><span>DRAMABOX</span></button>
+  <button onclick="switchTab('ajustes')" id="nav-ajustes" class="flex flex-col items-center gap-1 text-zinc-500"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>AJUSTES</span></button>
+</nav>
 </div>
 
 <!-- MODAL REPRODUCTOR VOD / SERIES -->
