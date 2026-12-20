@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>MASTV Mobile</title>
-<script src="tailwind.js"></script>
+<link rel="stylesheet" href="styles.css">
 <script src="https://jsdelivr.net"></script>
 <style>
 body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -23,6 +23,12 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
       <p class="text-zinc-400 text-xs">App Oficial Android • Inicia sesión</p>
     </div>
     <form id="login-form" class="space-y-4">
+      <div>
+        <label class="text-[11px] uppercase text-zinc-400 font-bold">Servidor / DNS</label>
+        <select id="server" class="w-full mt-1 bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm text-white outline-none focus:border-[#ff5e00]">
+          <option value="http://mtv.bo:80">Mas tv</option>
+        </select>
+      </div>
       <div>
         <label class="text-[11px] uppercase text-zinc-400 font-bold">Usuario</label>
         <input type="text" id="username" placeholder="Tu usuario" required class="w-full mt-1 bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm outline-none focus:border-[#ff5e00]">
@@ -90,6 +96,7 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
       </div>
       <div class="text-center pl-4 border-l border-orange-300/40"><span id="set-days" class="block text-3xl font-black">--</span><span class="text-[11px]">días</span></div>
     </div>
+    <div class="bg-[#161616] border border-zinc-800 rounded-2xl p-4 space-y-2"><label class="block text-xs font-bold uppercase text-zinc-400">Reproductor Interno</label><select id="player-engine" onchange="localStorage.setItem('mastv_player', this.value)" class="w-full bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm text-white outline-none"><option value="exoplayer">ExoPlayer (Interno)</option><option value="vlc">LibVLC (Interno)</option></select></div>
     <button id="btn-logout" class="w-full bg-[#ff5e00] text-white font-bold py-3.5 rounded-xl uppercase text-sm">Cerrar Sesión</button>
     <p class="text-center text-[11px] text-zinc-600">MASTV Android App v1.0</p>
   </div>

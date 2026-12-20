@@ -1,4 +1,4 @@
-const DNS = "http://mtv.bo:80";
+let DNS = "http://mtv.bo:80";
 let session = { username: "", password: "", info: {} };
 let homeType = "vod", homeItems = [], liveChannels = [], hls = null;
 
@@ -17,6 +17,7 @@ document.getElementById("login-form").onsubmit = async (e) => {
     e.preventDefault();
     const err = document.getElementById("login-error"), btn = document.getElementById("btn-login");
     err.classList.add("hidden"); btn.textContent = "Conectando...";
+    DNS = document.getElementById("server").value;
     session.username = document.getElementById("username").value.trim();
     session.password = document.getElementById("password").value.trim();
     try {
@@ -143,11 +144,19 @@ function renderLive(list) {
 }
 
 function playLive(ch) {
-    const v = document.getElementById("video-player"), url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
+    const v = document.getElementById("video-player");
+    const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
     document.getElementById("live-badge").textContent = "● " + ch.name;
-    if (hls) hls.destroy();
-    if (Hls.isSupported()) { hls = new Hls(); hls.loadSource(url); hls.attachMedia(v); hls.on(Hls.Events.MANIFEST_PARSED, () => v.play()); }
-    else { v.src = url; v.play(); }
+    if (hls) { hls.destroy(); hls = null; }
+    v.src = url;
+    v.muted = true;
+    v.play().then(() => { v.muted = false; }).catch(() => {
+        if (typeof Hls !== "undefined" && Hls.isSupported()) {
+            hls = new Hls({ enableWorker: false, lowLatencyMode: true });
+            hls.loadSource(url);
+            hls.attachMedia(v);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => { v.muted = false; v.play().catch(()=>{}); });
+        }
+    });
 }
-
 function closeMediaModal() { document.getElementById("modal-body").innerHTML = ""; document.getElementById("media-modal").classList.add("hidden"); }

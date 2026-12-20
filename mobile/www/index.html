@@ -96,6 +96,7 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
       </div>
       <div class="text-center pl-4 border-l border-orange-300/40"><span id="set-days" class="block text-3xl font-black">--</span><span class="text-[11px]">días</span></div>
     </div>
+    <div class="bg-[#161616] border border-zinc-800 rounded-2xl p-4 space-y-2"><label class="block text-xs font-bold uppercase text-zinc-400">Reproductor Interno</label><select id="player-engine" onchange="localStorage.setItem('mastv_player', this.value)" class="w-full bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm text-white outline-none"><option value="exoplayer">ExoPlayer (Interno)</option><option value="vlc">LibVLC (Interno)</option></select></div>
     <button id="btn-logout" class="w-full bg-[#ff5e00] text-white font-bold py-3.5 rounded-xl uppercase text-sm">Cerrar Sesión</button>
     <p class="text-center text-[11px] text-zinc-600">MASTV Android App v1.0</p>
   </div>
