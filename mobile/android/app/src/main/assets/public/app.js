@@ -82,11 +82,12 @@ async function loadHomeItems(catId) {
     });
 }
 
-const InternalVlc = window.Capacitor ? window.Capacitor.registerPlugin("InternalVlc") : null;
+var InternalVlc = window.Capacitor ? window.Capacitor.registerPlugin("InternalVlc") : null;
 
 async function launchNativePlayer(url, title) {
     const engine = localStorage.getItem("mastv_player") || "vlc";
     try {
+        if (!InternalVlc && window.Capacitor?.registerPlugin) { InternalVlc = window.Capacitor.registerPlugin("InternalVlc"); }
         if (engine === "vlc" && InternalVlc) {
             await InternalVlc.play({ url: url });
             return true;
