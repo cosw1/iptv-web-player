@@ -77,166 +77,49 @@ function switchTab(tab) {
     if (tab === 'dramabox' && dramaItems.length === 0) initDramabox();
 }
 
+let heroTimer = null;
 async function switchHomeSub(type) {
     homeType = type;
-    document.getElementById('sub-vod').className = type === 'vod' ? 'pb-1.5 border-b-2 border-[#ff5e00] text-white' : 'pb-1.5 border-b-2 border-transparent text-zinc-400';
-    document.getElementById('sub-series').className = type === 'series' ? 'pb-1.5 border-b-2 border-[#ff5e00] text-white' : 'pb-1.5 border-b-2 border-transparent text-zinc-400';
-    document.getElementById('home-grid-title').innerHTML = `<i class="fa-solid fa-fire text-[#ff5e00] mr-1"></i> ${type === 'vod' ? 'HOY RECOMIENDA' : 'ÚLTIMAS SERIES'}`;
-    const cats = await callApi({ action: type === 'vod' ? 'get_vod_categories' : 'get_series_categories' });
-    const box = document.getElementById('home-cats'); box.innerHTML = '';
+    document.getElementById("sub-vod").className = type === "vod" ? "pb-1.5 border-b-2 border-[#ff5e00] text-white" : "pb-1.5 border-b-2 border-transparent text-zinc-400";
+    document.getElementById("sub-series").className = type === "series" ? "pb-1.5 border-b-2 border-[#ff5e00] text-white" : "pb-1.5 border-b-2 border-transparent text-zinc-400";
+    document.getElementById("home-grid-title").innerHTML = `<span class="text-[#ff5e00] mr-1">🔥</span> ${type === "vod" ? "HOY RECOMIENDA" : "SERIES DESTACADAS"}`;
+    const cats = await callApi({ action: type === "vod" ? "get_vod_categories" : "get_series_categories" });
+    const box = document.getElementById("home-cats"); box.innerHTML = "";
     if (!Array.isArray(cats)) return;
     cats.forEach((c, idx) => {
-        const b = document.createElement('button');
-        b.textContent = c.category_name;
-        b.className = 'px-3.5 py-2 rounded-xl bg-[#181818] border border-zinc-800 hover:border-[#ff5e00] text-xs font-bold whitespace-nowrap transition';
+        const b = document.createElement("button");
+        b.innerHTML = `<span class="block text-[11px] font-black uppercase tracking-tight leading-tight line-clamp-2">${c.category_name}</span>`;
+        b.className = "w-24 h-20 p-2 rounded-2xl bg-[#161616] border border-zinc-800 hover:border-[#ff5e00] flex items-center justify-center text-center shrink-0 transition";
         b.onclick = () => {
-            document.querySelectorAll('#home-cats button').forEach(x => x.classList.remove('bg-[#ff5e00]', 'text-white'));
-            b.classList.add('bg-[#ff5e00]', 'text-white');
+            document.querySelectorAll("#home-cats button").forEach(x => x.style.borderColor = "#27272a");
+            b.style.borderColor = "#ff5e00";
             loadHomeItems(c.category_id);
         };
         box.appendChild(b);
         if (idx === 0) b.click();
     });
 }
-async function initLive() {
-    const cats = await callApi({ action: "get_live_categories" });
-    const ul = document.getElementById("live-cats"); ul.innerHTML = "";
-    if (!Array.isArray(cats)) return;
-    cats.forEach((c, idx) => {
-        const li = document.createElement("li");
-        li.textContent = c.category_name;
-        li.style.cssText = "padding:14px 12px;cursor:pointer;font-weight:700;text-transform:uppercase;color:#a1a1aa;border-left:4px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
-        li.onclick = () => {
-            document.querySelectorAll("#live-cats li").forEach(x => {
-                x.style.borderLeft = "4px solid transparent";
-                x.style.backgroundColor = "transparent";
-                x.style.color = "#a1a1aa";
-            });
-            li.style.borderLeft = "4px solid #ff5e00";
-            li.style.backgroundColor = "#1f140d";
-            li.style.color = "#ff5e00";
-            document.getElementById("active-cat-label").textContent = c.category_name;
-            document.getElementById("live-search").value = "";
-            loadLiveChannels(c.category_id, true);
-        };
-        ul.appendChild(li);
-        if (idx === 0) li.click();
-    });
-}
-async function loadLiveChannels(catId, autoPlay = false) {
-    const ul = document.getElementById("live-channels");
-    ul.innerHTML = "<li class=\"p-4 text-zinc-500 text-xs\">Cargando...</li>";
-    const list = await callApi({ action: "get_live_streams", category_id: catId });
-    liveChannels = Array.isArray(list) ? list : [];
-    renderLiveChannels(liveChannels);
-    if (autoPlay && liveChannels[0]) playLive(liveChannels[0]);
-}
-function renderLiveChannels(list) {
-    const ul = document.getElementById("live-channels"); ul.innerHTML = "";
-    list.forEach((ch, idx) => {
-        const li = document.createElement("li");
-        li.className = "flex items-center gap-2.5 px-2.5 py-2.5 cursor-pointer hover:bg-zinc-800/80 transition";
-        li.innerHTML = `<span class="text-zinc-500 font-bold text-[11px] w-5 text-right shrink-0">${idx + 1}</span>
-            <div class="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
-                <img src="${ch.stream_icon || ""}" onerror="this.style.display='none'" class="w-full h-full object-contain">
-            </div>
-            <span class="font-bold text-white text-xs truncate">${ch.name}</span>`;
-        li.onclick = () => {
-            document.querySelectorAll("#live-channels li").forEach(x => x.classList.remove("bg-[#ff5e00]/20"));
-            li.classList.add("bg-[#ff5e00]/20");
-            playLive(ch);
-        };
-        ul.appendChild(li);
-    });
-}
-
-document.getElementById("live-search").oninput = (e) => {
-    const q = e.target.value.toLowerCase();
-    renderLiveChannels(liveChannels.filter(c => (c.name || "").toLowerCase().includes(q)));
-};
-
-function playLive(ch) {
-    const v = document.getElementById("video-player");
-    const url = `${session.dns}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
-    document.getElementById("live-badge").textContent = "● " + ch.name;
-    if (hls) { hls.destroy(); hls = null; }
-    if (Hls.isSupported()) {
-        hls = new Hls({ enableWorker: true, lowLatencyMode: true, maxBufferLength: 15, maxMaxBufferLength: 30 });
-        hls.loadSource(url);
-        hls.attachMedia(v);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(()=>{}));
-    } else {
-        v.src = url;
-        v.muted=true;v.play().then(()=>{v.muted=false;}).catch(()=>{});
-    }
-}
-async function initPartidos() {
-    const cats = await callApi({ action: 'get_live_categories' });
-    const box = document.getElementById('sports-channels');
-    if (!Array.isArray(cats)) return;
-    const sportCat = cats.find(c => /deport|sport|futbol|espn|fox/i.test(c.category_name)) || cats[0];
-    if (!sportCat) return;
-    const chs = await callApi({ action: 'get_live_streams', category_id: sportCat.category_id });
-    box.innerHTML = '';
-    (chs || []).slice(0, 30).forEach(ch => {
-        const row = document.createElement('div');
-        row.className = 'bg-[#161616] border border-zinc-800 rounded-xl p-3 flex items-center justify-between cursor-pointer hover:border-[#ff5e00]';
-        row.innerHTML = `<div class="flex items-center gap-3"><span class="bg-emerald-600/20 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded">EN VIVO</span><span class="text-xs font-bold">${ch.name}</span></div><span class="w-7 h-7 rounded-full bg-[#ff5e00] flex items-center justify-center"><i class="fa-solid fa-play text-xs"></i></span>`;
-        row.onclick = () => { switchTab('vivo'); playLive(ch); };
-        box.appendChild(row);
-    });
-}
-async function initDramabox() {
-    const cats = await callApi({ action: 'get_series_categories' });
-    if (!Array.isArray(cats) || !cats[0]) return;
-    const target = cats.find(c => /drama|novela|dorama|asia|corto/i.test(c.category_name)) || cats[0];
-    const items = await callApi({ action: 'get_series', category_id: target.category_id });
-    dramaItems = Array.isArray(items) ? items : [];
-    renderPosterGrid(dramaItems.slice(0, 60), 'drama-grid', 'series');
-}
-
-document.getElementById('drama-search').oninput = (e) => {
-    const q = e.target.value.toLowerCase();
-    renderPosterGrid(dramaItems.filter(i => (i.name || '').toLowerCase().includes(q)).slice(0, 60), 'drama-grid', 'series');
-};
-
-async function openSeries(s) {
-    document.getElementById('modal-title').textContent = s.name;
-    const b = document.getElementById('modal-body'); b.innerHTML = 'Cargando episodios...';
-    document.getElementById('media-modal').classList.remove('hidden');
-    const data = await callApi({ action: 'get_series_info', series_id: s.series_id });
-    let html = `<div id="series-player-box"></div>`;
-    for (const sea in (data.episodes || {})) {
-        html += `<h4 class="font-bold text-[#ff5e00] my-2 text-xs">Temporada ${sea}</h4><div class="grid grid-cols-3 sm:grid-cols-5 gap-2">`;
-        data.episodes[sea].forEach(ep => {
-            const u = `${session.dns}/series/${session.username}/${session.password}/${ep.id}.${ep.container_extension || 'mp4'}`;
-            html += `<button onclick="document.getElementById('series-player-box').innerHTML='<video controls autoplay class=\\'w-full rounded-xl bg-black mb-3\\' src=\\'${u}\\'></video>'" class="bg-zinc-800 hover:bg-[#ff5e00] p-2 rounded-lg text-xs font-bold">Ep. ${ep.episode_num}</button>`;
-        });
-        html += `</div>`;
-    }
-    b.innerHTML = html;
-}
-
-function closeMediaModal() {
-    document.getElementById('modal-body').innerHTML = '';
-    document.getElementById('media-modal').classList.add('hidden');
-}
-
-function refreshCache() {
-    switchHomeSub('vod');
-    alert('Catálogo actualizado correctamente');
-}
 async function loadHomeItems(catId) {
-    const items = await callApi({ action: homeType === 'vod' ? 'get_vod_streams' : 'get_series', category_id: catId });
+    const items = await callApi({ action: homeType === "vod" ? "get_vod_streams" : "get_series", category_id: catId });
     homeItems = Array.isArray(items) ? items : [];
-    if (homeItems[0]) {
-        document.getElementById('hero-title').textContent = homeItems[0].name;
-        document.getElementById('hero-img').src = homeItems[0].stream_icon || homeItems[0].cover || '';
-        document.getElementById('hero-play-btn').onclick = () => homeType === 'vod' ? openMovieDetail(homeItems[0]) : openSeries(homeItems[0]);
-    }
-    renderPosterGrid(homeItems.slice(0, 60), 'home-grid', homeType);
+    startHeroCarousel(homeItems.slice(0, 5));
+    renderPosterGrid(homeItems.slice(0, 60), "home-grid", homeType);
 }
-
+function startHeroCarousel(slides) {
+    if (heroTimer) clearInterval(heroTimer);
+    if (!slides.length) return;
+    let idx = 0;
+    const renderSlide = (i) => {
+        const it = slides[i];
+        document.getElementById("hero-title").textContent = it.name;
+        document.getElementById("hero-img").src = it.stream_icon || it.cover || "";
+        document.getElementById("hero-play-btn").onclick = () => homeType === "vod" ? openMovieDetail(it) : openSeries(it);
+        const dots = document.getElementById("hero-dots");
+        dots.innerHTML = slides.map((_, d) => `<span class="h-1.5 rounded-full transition-all ${d === i ? "w-4 bg-[#ff5e00]" : "w-1.5 bg-white/40"}"></span>`).join("");
+    };
+    renderSlide(0);
+    heroTimer = setInterval(() => { idx = (idx + 1) % slides.length; renderSlide(idx); }, 4500);
+}
 function renderPosterGrid(list, gridId, mode) {
     const g = document.getElementById(gridId); g.innerHTML = '';
     list.forEach(it => {
@@ -253,17 +136,67 @@ document.getElementById('home-search').oninput = (e) => {
     renderPosterGrid(homeItems.filter(i => (i.name || '').toLowerCase().includes(q)).slice(0, 60), 'home-grid', homeType);
 };
 async function openMovieDetail(m) {
-    const url = `${session.dns}/movie/${session.username}/${session.password}/${m.stream_id}.${m.container_extension || 'mp4'}`;
-    document.getElementById('modal-title').textContent = m.name;
-    const body = document.getElementById('modal-body');
-    body.innerHTML = '<p class="text-center py-6 text-zinc-400 text-xs">Cargando ficha...</p>';
-    document.getElementById('media-modal').classList.remove('hidden');
+    const ext = m.container_extension || "mp4";
+    const directUrl = `${session.dns}/movie/${session.username}/${session.password}/${m.stream_id}.${ext}`;
+    const proxyUrl  = `stream.php?s=${session.server}&t=movie&u=${encodeURIComponent(session.username)}&p=${encodeURIComponent(session.password)}&id=${m.stream_id}&ext=${ext}`;
+    const vlcIntent = `intent://${directUrl.replace(/^https?:\/\//, "")}#Intent;scheme=http;package=org.videolan.vlc;end`;
+
+    document.getElementById("modal-title").textContent = m.name;
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "<p class=\"text-center py-6 text-zinc-400 text-xs\">Cargando ficha...</p>";
+    document.getElementById("media-modal").classList.remove("hidden");
+
     let info = {};
-    try { const res = await callApi({ action: 'get_vod_info', vod_id: m.stream_id }); info = res.info || {}; } catch (e) {}
-    const bg = (info.backdrop_path && info.backdrop_path[0]) ? info.backdrop_path[0] : (m.stream_icon || '');
-    body.innerHTML = `<div id="movie-stage" class="relative w-full aspect-video bg-black rounded-xl overflow-hidden mb-3 flex items-center justify-center"><img src="${bg}" class="absolute inset-0 w-full h-full object-cover opacity-55"><button onclick="startMoviePlayer('${url}')" class="relative z-10 w-14 h-14 rounded-full bg-white text-black flex items-center justify-center shadow-xl"><i class="fa-solid fa-play text-xl"></i></button></div><h2 class="text-lg font-extrabold">${m.name}</h2><p class="text-xs text-zinc-400 mb-3">${info.genre || 'Película'} • <span class="text-[#ff5e00]">★ ${info.rating || '7.5'}</span></p><div class="grid grid-cols-2 gap-2 mb-3"><button onclick="startMoviePlayer('${url}')" class="bg-[#ff5e00] text-white font-bold py-2.5 rounded-xl text-xs">Reproducir</button><a href="vlc://${url}" class="bg-zinc-800 border border-zinc-700 text-white font-bold py-2.5 rounded-xl text-xs text-center">Abrir en VLC</a></div><p class="text-xs text-zinc-300 mb-2">${info.plot || ''}</p><p class="text-[11px] text-zinc-400"><b>Director:</b> ${info.director || 'N/A'}</p><p class="text-[11px] text-zinc-400"><b>Reparto:</b> ${info.cast || 'N/A'}</p>`;
+    try { const res = await callApi({ action: "get_vod_info", vod_id: m.stream_id }); info = res.info || {}; } catch (e) {}
+    const bg = (info.backdrop_path && info.backdrop_path[0]) ? info.backdrop_path[0] : (m.stream_icon || "");
+
+    body.innerHTML = `
+    <div id="movie-stage" class="relative w-full aspect-video bg-black rounded-xl overflow-hidden mb-3 flex items-center justify-center border border-zinc-800">
+        <img src="${bg}" class="absolute inset-0 w-full h-full object-cover opacity-55">
+        <button onclick="startMoviePlayer('${directUrl}', '${proxyUrl}', false)" class="relative z-10 w-14 h-14 rounded-full bg-white text-black flex items-center justify-center shadow-xl">
+            <svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+    </div>
+    <h2 class="text-lg font-extrabold">${m.name}</h2>
+    <p class="text-xs text-zinc-400 mb-3">${info.genre || "Película"} • <span class="text-[#ff5e00]">★ ${info.rating || "7.5"}</span> • <span class="uppercase text-zinc-500">${ext}</span></p>
+    <div class="grid grid-cols-2 gap-2 mb-3">
+        <button onclick="startMoviePlayer('${directUrl}', '${proxyUrl}', false)" class="bg-[#ff5e00] text-white font-bold py-2.5 rounded-xl text-xs">▶ Reproducir</button>
+        <a href="${vlcIntent}" class="bg-zinc-800 border border-zinc-700 text-white font-bold py-2.5 rounded-xl text-xs text-center">Abrir en VLC</a>
+    </div>
+    <p class="text-xs text-zinc-300 mb-2">${info.plot || ""}</p>
+    <p class="text-[11px] text-zinc-400"><b>Director:</b> ${info.director || "N/A"}</p>
+    <p class="text-[11px] text-zinc-400"><b>Reparto:</b> ${info.cast || "N/A"}</p>`;
 }
-function startMoviePlayer(url) { document.getElementById('movie-stage').innerHTML = `<video controls autoplay playsinline class="w-full h-full bg-black" src="${url}"></video>`; }
+
+function startMoviePlayer(directUrl, proxyUrl, useProxy = false) {
+    const stage = document.getElementById("movie-stage");
+    const src = useProxy ? proxyUrl : directUrl;
+    const vlcIntent = `intent://${directUrl.replace(/^https?:\/\//, "")}#Intent;scheme=http;package=org.videolan.vlc;end`;
+
+    stage.innerHTML = `
+      <video id="vod-video" controls autoplay playsinline class="w-full h-full bg-black" src="${src}"></video>
+      <div class="absolute top-2.5 inset-x-0 flex justify-center gap-6 pointer-events-none">
+        <button onclick="document.getElementById('vod-video').currentTime-=10" class="pointer-events-auto bg-black/60 text-white text-xs font-bold px-2.5 py-1 rounded-full">↺ 10s</button>
+        <button onclick="document.getElementById('vod-video').currentTime+=10" class="pointer-events-auto bg-black/60 text-white text-xs font-bold px-2.5 py-1 rounded-full">10s ↻</button>
+      </div>`;
+
+    const v = document.getElementById("vod-video");
+    v.onerror = () => {
+        if (!useProxy && proxyUrl) {
+            startMoviePlayer(directUrl, proxyUrl, true);
+            return;
+        }
+        stage.innerHTML = `
+          <div class="p-4 text-center flex flex-col items-center justify-center gap-2 bg-[#0d0d0d] w-full h-full">
+            <div class="w-9 h-9 rounded-full border-2 border-red-500 text-red-500 flex items-center justify-center font-black">!</div>
+            <p class="text-xs text-zinc-200 max-w-xs">Este video usa un códec (.mkv/AC3) no soportado por el navegador o el enlace está caído.</p>
+            <div class="flex gap-2 mt-1">
+              <button onclick="startMoviePlayer('${directUrl}', '${proxyUrl}', false)" class="bg-[#ff5e00] text-white font-bold px-4 py-2 rounded-full text-xs">Reintentar</button>
+              <a href="${vlcIntent}" class="bg-zinc-800 border border-zinc-600 text-white font-bold px-4 py-2 rounded-full text-xs">Abrir en VLC</a>
+            </div>
+          </div>`;
+    };
+}
 async function initLive() {
     const cats = await callApi({ action: 'get_live_categories' });
     const ul = document.getElementById('live-cats'); ul.innerHTML = '';
@@ -314,20 +247,27 @@ async function initDramabox() {
 }
 document.getElementById('drama-search').oninput = (e) => renderPosterGrid(dramaItems.filter(i => (i.name || '').toLowerCase().includes(e.target.value.toLowerCase())).slice(0, 60), 'drama-grid', 'series');
 async function openSeries(s) {
-    document.getElementById('modal-title').textContent = s.name;
-    const b = document.getElementById('modal-body'); b.innerHTML = 'Cargando episodios...';
-    document.getElementById('media-modal').classList.remove('hidden');
-    const data = await callApi({ action: 'get_series_info', series_id: s.series_id });
+    document.getElementById("modal-title").textContent = s.name;
+    const b = document.getElementById("modal-body"); b.innerHTML = "Cargando episodios...";
+    document.getElementById("media-modal").classList.remove("hidden");
+    const data = await callApi({ action: "get_series_info", series_id: s.series_id });
     let html = `<div id="series-player-box"></div>`;
     for (const sea in (data.episodes || {})) {
-        html += `<h4 class="font-bold text-[#ff5e00] my-2 text-xs">Temporada ${sea}</h4><div class="grid grid-cols-3 gap-2">`;
+        html += `<h4 class="font-bold text-[#ff5e00] my-2 text-xs">Temporada ${sea}</h4><div class="grid grid-cols-3 sm:grid-cols-5 gap-2">`;
         data.episodes[sea].forEach(ep => {
-            const u = `${session.dns}/series/${session.username}/${session.password}/${ep.id}.${ep.container_extension || 'mp4'}`;
-            html += `<button onclick="document.getElementById('series-player-box').innerHTML='<video controls autoplay class=\\'w-full rounded-xl bg-black mb-3\\' src=\\'${u}\\'></video>'" class="bg-zinc-800 hover:bg-[#ff5e00] p-2 rounded-lg text-xs font-bold">Ep. ${ep.episode_num}</button>`;
+            const ext = ep.container_extension || "mp4";
+            const u = `${session.dns}/series/${session.username}/${session.password}/${ep.id}.${ext}`;
+            const p = `stream.php?s=${session.server}&t=series&u=${encodeURIComponent(session.username)}&p=${encodeURIComponent(session.password)}&id=${ep.id}&ext=${ext}`;
+            const vlc = `intent://${u.replace(/^https?:\/\//, "")}#Intent;scheme=http;package=org.videolan.vlc;end`;
+            html += `<button onclick="playSeriesEp('${u}','${p}','${vlc}','Ep. ${ep.episode_num}')" class="bg-zinc-800 hover:bg-[#ff5e00] p-2 rounded-lg text-xs font-bold">Ep. ${ep.episode_num}</button>`;
         });
         html += `</div>`;
     }
     b.innerHTML = html;
+}
+function playSeriesEp(u, p, vlc, label) {
+    const box = document.getElementById("series-player-box");
+    box.innerHTML = `<div class="flex justify-between items-center mb-1.5 text-xs"><span class="text-[#ff5e00] font-bold">${label}</span><a href="${vlc}" class="text-zinc-300 underline">Abrir en VLC</a></div><video controls autoplay playsinline class="w-full rounded-xl bg-black mb-3" src="${u}" onerror="this.onerror=null;this.src='${p}'"></video>`;
 }
 function closeMediaModal() { document.getElementById('modal-body').innerHTML = ''; document.getElementById('media-modal').classList.add('hidden'); }
 function refreshCache() { switchHomeSub('vod'); alert('Catálogo actualizado'); }
