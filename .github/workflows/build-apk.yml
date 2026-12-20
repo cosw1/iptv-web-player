@@ -1,10 +1,11 @@
-name: Compilar APK Mobile
+name: Compilar APKs (Mobile y TV)
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
 jobs:
-  build:
+  build-mobile:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,17 +16,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Instalar y sincronizar
+      - name: Generar CSS, HLS y sincronizar Mobile
         working-directory: mobile
         run: |
-          npm install
+          npm install hls.js tailwindcss @tailwindcss/cli
+          npx @tailwindcss/cli --content "www/*.html" --content "www/*.js" -o www/styles.css --minify
+          cp node_modules/hls.js/dist/hls.min.js www/hls.min.js
           npx cap sync android
-      - name: Compilar APK
+      - name: Compilar APK Mobile
         working-directory: mobile/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-      - name: Subir APK
+      - name: Subir APK Mobile
         uses: actions/upload-artifact@v4
         with:
           name: MASTV-Mobile-APK
