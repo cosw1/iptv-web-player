@@ -82,33 +82,38 @@ async function loadHomeItems(catId) {
     });
 }
 
-var InternalVlc = window.Capacitor ? window.Capacitor.registerPlugin("InternalVlc") : null;
-
 async function launchNativePlayer(url, title) {
-    const engine = localStorage.getItem("mastv_player") || "vlc";
-    try {
-        if (!InternalVlc && window.Capacitor?.registerPlugin) { InternalVlc = window.Capacitor.registerPlugin("InternalVlc"); }
-        if (engine === "vlc" && InternalVlc) {
-            await InternalVlc.play({ url: url });
+    const engine = localStorage.getItem("mastv_player") || "exoplayer";
+    const cap = window.Capacitor;
+    if (engine === "vlc" && cap && cap.registerPlugin) {
+        try {
+            const vlc = cap.registerPlugin("InternalVlc");
+            await vlc.play({ url: url });
             return true;
-        }
-        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorVideoPlayer) {
-            await window.Capacitor.Plugins.CapacitorVideoPlayer.initPlayer({
-                mode: "fullscreen", url: url, playerId: "fullscreen", componentTag: "div",
-                title: title || "MASTV", headers: { "User-Agent": "IPTVSmartersPlayer/1.0" }
+        } catch (e) {}
+    }
+    if (cap && cap.Plugins && cap.Plugins.CapacitorVideoPlayer) {
+        try {
+            await cap.Plugins.CapacitorVideoPlayer.initPlayer({
+                mode: "fullscreen",
+                url: url,
+                playerId: "fullscreen",
+                componentTag: "div",
+                title: title || "MASTV",
+                headers: { "User-Agent": "IPTVSmartersPlayer/1.0" }
             });
             return true;
-        }
-        if (InternalVlc) {
-            await InternalVlc.play({ url: url });
+        } catch (e) {}
+    }
+    if (cap && cap.registerPlugin) {
+        try {
+            const vlc = cap.registerPlugin("InternalVlc");
+            await vlc.play({ url: url });
             return true;
-        }
-    } catch (e) {
-        alert("Error reproductor: " + (e.message || e));
+        } catch (e) {}
     }
     return false;
 }
-
 async function openMovie(m) {
     const ext = m.container_extension || "mp4";
     const url = `${DNS}/movie/${session.username}/${session.password}/${m.stream_id}.${ext}`;
@@ -171,7 +176,7 @@ function renderLive(list) {
 }
 
 async function playLive(ch) {
-    const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.ts`;
+    const url = `${DNS}/live/${session.username}/${session.password}/${ch.stream_id}.m3u8`;
     document.getElementById("live-badge").textContent = "● " + ch.name;
     if (await launchNativePlayer(url, ch.name)) return;
     const v = document.getElementById("video-player");
