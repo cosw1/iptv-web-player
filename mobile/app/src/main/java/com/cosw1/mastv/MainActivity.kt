@@ -71,7 +71,7 @@ suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
         setRequestProperty("User-Agent", "IPTVSmartersPlayer/1.0")
         connectTimeout = 12000; readTimeout = 12000
     }
-    (if (conn.responseCode in 200..299) conn.inputStream else (conn.errorStream ?: throw Exception("Usuario o clave inválidos"))).bufferedReader().use { it.readText() }
+    conn.inputStream.bufferedReader().use { it.readText() }
 }
 
 @OptIn(UnstableApi::class)
@@ -152,23 +152,6 @@ fun MastvMobileApp() {
                                 val exp = info.optLong("exp_date", 0L)
                                 if (exp > 0) { expText = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(exp * 1000)); daysLeft = maxOf(0, ((exp * 1000 - System.currentTimeMillis()) / 86400000L)).toString() }
                                 loggedIn = true
-                                launch(Dispatchers.IO) {
-                                    try {
-                                        val conn = (URL("${selectedServer.url}/playlist/${username.trim()}/${password.trim()}/m3u").openConnection() as HttpURLConnection).apply {
-                                            setRequestProperty("User-Agent", "IPTVSmartersPlayer/1.0")
-                                        }
-                                        val map = mutableMapOf<String, String>()
-                                        var last = ""
-                                        conn.inputStream.bufferedReader().useLines { lines ->
-                                            lines.forEach { l ->
-                                                val t = l.trim()
-                                                if (t.startsWith("#EXTINF")) last = t.substringAfterLast(",").trim().lowercase()
-                                                else if (t.startsWith("http") && last.isNotEmpty()) { map[last] = t; last = "" }
-                                            }
-                                        }
-                                        m3uMap = map
-                                    } catch (_: Exception) {}
-                                }
                                 launch {
                                     try {
                                         val m3u = fetchText("${selectedServer.url}/playlist/${username.trim()}/${password.trim()}/m3u")
@@ -200,10 +183,10 @@ fun MastvMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(BgDark)) {
             when (currentTab) {
-                0 -> ProVodHomeScreen(selectedServer.url, username, password, false, exoPlayer)
+                0 -> VodHomeScreen(selectedServer.url, username, password, false) { u, t -> fullscreenVideo = u to t; playUrl(u) }
                 1 -> LiveTvScreen(selectedServer.url, username, password, m3uMap, exoPlayer) { playUrl(it) }
                 2 -> SportsScreen(selectedServer.url, username, password, m3uMap) { currentTab = 1; playUrl(it) }
-                3 -> ProVodHomeScreen(selectedServer.url, username, password, true, exoPlayer)
+                3 -> VodHomeScreen(selectedServer.url, username, password, true) { u, t -> fullscreenVideo = u to t; playUrl(u) }
                 4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); loggedIn = false }
             }
         }
