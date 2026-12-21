@@ -152,6 +152,23 @@ fun MastvMobileApp() {
                                 val exp = info.optLong("exp_date", 0L)
                                 if (exp > 0) { expText = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(exp * 1000)); daysLeft = maxOf(0, ((exp * 1000 - System.currentTimeMillis()) / 86400000L)).toString() }
                                 loggedIn = true
+                                launch(Dispatchers.IO) {
+                                    try {
+                                        val conn = (URL("${selectedServer.url}/playlist/${username.trim()}/${password.trim()}/m3u").openConnection() as HttpURLConnection).apply {
+                                            setRequestProperty("User-Agent", "IPTVSmartersPlayer/1.0")
+                                        }
+                                        val map = mutableMapOf<String, String>()
+                                        var last = ""
+                                        conn.inputStream.bufferedReader().useLines { lines ->
+                                            lines.forEach { l ->
+                                                val t = l.trim()
+                                                if (t.startsWith("#EXTINF")) last = t.substringAfterLast(",").trim().lowercase()
+                                                else if (t.startsWith("http") && last.isNotEmpty()) { map[last] = t; last = "" }
+                                            }
+                                        }
+                                        m3uMap = map
+                                    } catch (_: Exception) {}
+                                }
                                 launch {
                                     try {
                                         val m3u = fetchText("${selectedServer.url}/playlist/${username.trim()}/${password.trim()}/m3u")
