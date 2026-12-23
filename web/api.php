@@ -2,44 +2,73 @@
 error_reporting(0);
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: https://coswbo.com');
+header('Access-Control-Allow-Methods: POST, OPTIONS');
 
-$SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
-$srv  = trim($_POST['server'] ?? 'srv1');
-$user = urlencode(trim($_POST['username'] ?? ''));
-$pass = urlencode(trim($_POST['password'] ?? ''));
-$act  = urlencode(trim($_POST['action'] ?? ''));
-$cat  = urlencode(trim($_POST['category_id'] ?? ''));
-$vod  = urlencode(trim($_POST['vod_id'] ?? ''));
-$ser  = urlencode(trim($_POST['series_id'] ?? ''));
+$servers = [
+    'srv1' => 'http://mtv.bo:80',
+    'srv2' => 'http://gxmax.biz:80',
+    'srv3' => 'https://flowpremium.digital:2087',
+];
 
-if (!isset($SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
-    echo json_encode(['error' => 'Datos incompletos']);
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
     exit;
 }
 
-$dns = rtrim($SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
-$url = $dns . '/player_api.php?username=' . $user . '&password=' . $pass;
-if ($act) $url .= '&action=' . $act;
-if ($cat) $url .= '&category_id=' . $cat;
-if ($vod) $url .= '&vod_id=' . $vod;
-if ($ser) $url .= '&series_id=' . $ser;
+$server = $_POST['server'] ?? 'srv1';
+if (!is_string($server) || !isset($servers[trim($server)])) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Servidor no válido']);
+    exit;
+}
+$server = trim($server);
+
+$username = $_POST['username'] ?? '';
+$password = $_POST['password'] ?? '';
+if (!is_string($username) || !is_string($password)) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Datos de acceso no válidos']);
+    exit;
+}
+$username = trim($username);
+$password = trim($password);
+if ($username === '' || $password === '') {
+    http_response_code(400);
+    echo json_encode(['error' => 'Faltan usuario o contraseña']);
+    exit;
+}
+
+$dns = rtrim($servers[$server], '/');
+$query = ['username' => $username, 'password' => $password];
+foreach (['action', 'category_id', 'vod_id', 'series_id'] as $parameter) {
+    if (isset($_POST[$parameter]) && !is_string($_POST[$parameter])) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Parámetros no válidos']);
+        exit;
+    }
+    if (isset($_POST[$parameter]) && $_POST[$parameter] !== '') {
+        $query[$parameter] = trim($_POST[$parameter]);
+    }
+}
+$url = $dns . '/player_api.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
 
 $ctx = stream_context_create([
     'http' => ['method' => 'GET', 'header' => "User-Agent: Mozilla/5.0\r\n", 'timeout' => 15, 'ignore_errors' => true],
-    'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false]
 ]);
 
 $res = @file_get_contents($url, false, $ctx);
-if (!$res) {
+if ($res === false) {
+    http_response_code(502);
     echo json_encode(['error' => 'Sin respuesta del servidor']);
     exit;
 }
 
 $data = json_decode($res, true);
-if (!$data) {
-    echo json_encode(['error' => 'Respuesta inválida', 'raw' => substr($res, 0, 120)]);
+if (json_last_error() !== JSON_ERROR_NONE) {
+    http_response_code(502);
+    echo json_encode(['error' => 'Respuesta inválida del servidor']);
     exit;
 }
 
-if (!$act && isset($data['user_info'])) $data['stream_base'] = $dns;
+if (!isset($query['action']) && isset($data['user_info'])) $data['stream_base'] = $dns;
 echo json_encode($data);
