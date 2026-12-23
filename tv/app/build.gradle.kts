@@ -36,9 +36,9 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("mastv-release.jks")
-            storePassword = System.getenv("KEYSTORE_PASS") ?: "mastv2026secure"
-            keyAlias = System.getenv("KEY_ALIAS") ?: "mastv"
-            keyPassword = System.getenv("KEY_PASS") ?: "mastv2026secure"
+            storePassword = System.getenv("KEYSTORE_PASS") ?: ""
+            keyAlias = System.getenv("KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("KEY_PASS") ?: ""
         }
     }
     buildTypes {
