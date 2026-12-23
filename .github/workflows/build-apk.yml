@@ -1,4 +1,4 @@
-name: Compilar APKs Mobile y TV
+name: Compilar APKs Release Blindados
 
 on:
   push:
@@ -14,16 +14,17 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Compilar APK Mobile
+      - name: Generar Keystore y Compilar Release Mobile
         working-directory: mobile
         run: |
+          keytool -genkey -v -keystore app/mastv-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mastv -storepass mastv2026secure -keypass mastv2026secure -dname "CN=MASTV, OU=IPTV, O=MASTV, L=LaPaz, S=LaPaz, C=BO"
           chmod +x gradlew
-          ./gradlew :app:assembleDebug
-      - name: Subir APK Mobile
+          ./gradlew :app:assembleRelease
+      - name: Subir APK Release Mobile
         uses: actions/upload-artifact@v4
         with:
-          name: MASTV-Mobile-APK
-          path: mobile/app/build/outputs/apk/debug/app-debug.apk
+          name: MASTV-Mobile-Release-APK
+          path: mobile/app/build/outputs/apk/release/app-release.apk
 
   build-tv:
     runs-on: ubuntu-latest
@@ -33,13 +34,14 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Compilar APK TV
+      - name: Generar Keystore y Compilar Release TV
         working-directory: tv
         run: |
+          keytool -genkey -v -keystore app/mastv-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mastv -storepass mastv2026secure -keypass mastv2026secure -dname "CN=MASTV, OU=IPTV, O=MASTV, L=LaPaz, S=LaPaz, C=BO"
           chmod +x gradlew
-          ./gradlew :app:assembleDebug
-      - name: Subir APK TV
+          ./gradlew :app:assembleRelease
+      - name: Subir APK Release TV
         uses: actions/upload-artifact@v4
         with:
-          name: MASTV-TV-APK
-          path: tv/app/build/outputs/apk/debug/app-debug.apk
+          name: MASTV-TV-Release-APK
+          path: tv/app/build/outputs/apk/release/app-release.apk

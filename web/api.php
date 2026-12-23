@@ -1,7 +1,7 @@
 <?php
 error_reporting(0);
 header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Origin: https://coswbo.com');
 
 $SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
 $srv  = trim($_POST['server'] ?? 'srv1');

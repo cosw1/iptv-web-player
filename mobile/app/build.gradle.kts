@@ -12,6 +12,25 @@ android {
         versionCode = 1
         versionName = "1.0.36"
     }
+    signingConfigs {
+        create("release") {
+            storeFile = file("mastv-release.jks")
+            storePassword = System.getenv("KEYSTORE_PASS") ?: "mastv2026secure"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "mastv"
+            keyPassword = System.getenv("KEY_PASS") ?: "mastv2026secure"
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions {
