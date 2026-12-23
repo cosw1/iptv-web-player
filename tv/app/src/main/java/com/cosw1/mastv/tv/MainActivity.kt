@@ -2,6 +2,7 @@ package com.cosw1.mastv.tv
 
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
@@ -15,11 +16,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
@@ -30,13 +38,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TrackSelectionDialogBuilder
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,13 +120,14 @@ fun MastvMobileApp() {
     fun playUrl(url: String) { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
 
     if (fullscreenVideo != null) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(factory = { PlayerView(it).apply { player = exoPlayer } }, modifier = Modifier.fillMaxSize())
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { exoPlayer.stop(); fullscreenVideo = null }, modifier = Modifier.background(Color.Black.copy(0.6f), CircleShape)) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
-                Spacer(Modifier.width(10.dp)); Text(fullscreenVideo!!.second, color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        }
+        TvFullscreenPlayer(
+            player = exoPlayer,
+            title = fullscreenVideo!!.second,
+            onExit = {
+                exoPlayer.stop()
+                fullscreenVideo = null
+            },
+        )
         return
     }
 
@@ -182,7 +196,28 @@ fun MastvMobileApp() {
             NavigationBar(containerColor = Color(0xFF111111)) {
                 val navs = listOf("INICIO" to Icons.Default.Home, "VIVO" to Icons.Default.Tv, "PARTIDOS" to Icons.Default.EmojiEvents, "DRAMABOX" to Icons.Default.Movie, "AJUSTES" to Icons.Default.Settings)
                 navs.forEachIndexed { idx, p ->
-                    NavigationBarItem(selected = currentTab == idx, onClick = { if (idx != 1) exoPlayer.pause(); currentTab = idx }, icon = { Icon(p.second, null) }, label = { Text(p.first, fontSize = 9.sp, fontWeight = FontWeight.Bold) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = OrangeMain, selectedTextColor = OrangeMain, indicatorColor = Color.Transparent, unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray))
+                    NavigationBarItem(
+                        selected = currentTab == idx,
+                        onClick = { if (idx != 1) exoPlayer.pause(); currentTab = idx },
+                        icon = { Icon(p.second, null) },
+                        label = {
+                            Text(
+                                p.first,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = OrangeMain,
+                            selectedTextColor = OrangeMain,
+                            indicatorColor = Color.Transparent,
+                            unselectedIconColor = Color.Gray,
+                            unselectedTextColor = Color.Gray,
+                        ),
+                    )
                 }
             }
         }
@@ -196,6 +231,328 @@ fun MastvMobileApp() {
                 4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); loggedIn = false }
             }
         }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun TvFullscreenPlayer(
+    player: ExoPlayer,
+    title: String,
+    onExit: () -> Unit,
+) {
+    val context = LocalContext.current
+    val playFocus = remember { FocusRequester() }
+    val consumedKeys = remember { mutableSetOf<Int>() }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var resizeMode by remember {
+        mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            positionMs = player.currentPosition.coerceAtLeast(0L)
+            durationMs = player.duration.takeIf { it > 0L } ?: 0L
+            delay(500)
+        }
+    }
+    LaunchedEffect(controlsVisible, isPlaying, lastInteraction) {
+        if (!controlsVisible || !isPlaying) return@LaunchedEffect
+        delay(8_000)
+        if (controlsVisible && player.isPlaying) controlsVisible = false
+    }
+    LaunchedEffect(controlsVisible) {
+        if (controlsVisible) {
+            withFrameNanos { }
+            playFocus.requestFocus()
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                if (event.type == KeyEventType.KeyUp) {
+                    return@onPreviewKeyEvent consumedKeys.remove(code)
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (controlsVisible) {
+                    lastInteraction = System.currentTimeMillis()
+                    return@onPreviewKeyEvent false
+                }
+
+                when (code) {
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val delta = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L
+                        if (durationMs > 0L) {
+                            val target = (positionMs + delta).coerceIn(0L, durationMs)
+                            player.seekTo(target)
+                            positionMs = target
+                        }
+                        lastInteraction = System.currentTimeMillis()
+                        consumedKeys += code
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.nativeKeyEvent.repeatCount == 0) {
+                            if (player.isPlaying) player.pause() else player.play()
+                            controlsVisible = true
+                            lastInteraction = System.currentTimeMillis()
+                        }
+                        consumedKeys += code
+                        true
+                    }
+                    else -> false
+                }
+            },
+    ) {
+        AndroidView(
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
+                    this.player = player
+                    useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    this.resizeMode = resizeMode
+                }
+            },
+            update = { view ->
+                view.player = player
+                view.resizeMode = resizeMode
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (controlsVisible) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.84f))
+                    .padding(horizontal = 28.dp, vertical = 16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TvPlaybackButton(
+                        label = "Volver",
+                        icon = Icons.Default.ArrowBack,
+                        onClick = onExit,
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        title,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TvPlaybackButton(
+                        label = if (isPlaying) "Pausar" else "Reproducir",
+                        icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        focusRequester = playFocus,
+                        onClick = {
+                            if (player.isPlaying) player.pause() else player.play()
+                            lastInteraction = System.currentTimeMillis()
+                        },
+                    )
+                    TvPlaybackButton(
+                        label = "−10 s",
+                        icon = Icons.Default.Replay10,
+                        onClick = {
+                            if (durationMs > 0L) {
+                                player.seekTo(
+                                    (player.currentPosition - 10_000L).coerceAtLeast(0L),
+                                )
+                            }
+                            lastInteraction = System.currentTimeMillis()
+                        },
+                    )
+                    TvPlaybackButton(
+                        label = "+10 s",
+                        icon = Icons.Default.Forward10,
+                        onClick = {
+                            if (durationMs > 0L) {
+                                player.seekTo(
+                                    (player.currentPosition + 10_000L).coerceAtMost(durationMs),
+                                )
+                            }
+                            lastInteraction = System.currentTimeMillis()
+                        },
+                    )
+                    TvPlaybackButton(
+                        label = "Audio",
+                        icon = Icons.Default.Audiotrack,
+                        onClick = {
+                            TrackSelectionDialogBuilder(
+                                context,
+                                "Audio",
+                                player,
+                                C.TRACK_TYPE_AUDIO,
+                            ).setShowDisableOption(false).build().show()
+                            lastInteraction = System.currentTimeMillis()
+                        },
+                    )
+                    TvPlaybackButton(
+                        label = "Subtítulos",
+                        icon = Icons.Default.Subtitles,
+                        onClick = {
+                            TrackSelectionDialogBuilder(
+                                context,
+                                "Subtítulos",
+                                player,
+                                C.TRACK_TYPE_TEXT,
+                            ).setShowDisableOption(true).build().show()
+                            lastInteraction = System.currentTimeMillis()
+                        },
+                    )
+                    TvPlaybackButton(
+                        label = when (resizeMode) {
+                            AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Rellenar"
+                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
+                            else -> "Ajustar"
+                        },
+                        icon = Icons.Default.AspectRatio,
+                        onClick = {
+                            resizeMode = when (resizeMode) {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT ->
+                                    AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                AspectRatioFrameLayout.RESIZE_MODE_FILL ->
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                            lastInteraction = System.currentTimeMillis()
+                        },
+                    )
+                }
+
+                if (durationMs > 0L) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onPreviewKeyEvent { event ->
+                                val code = event.nativeKeyEvent.keyCode
+                                if (event.type == KeyEventType.KeyUp) {
+                                    return@onPreviewKeyEvent consumedKeys.remove(code)
+                                }
+                                if (event.type != KeyEventType.KeyDown) {
+                                    return@onPreviewKeyEvent false
+                                }
+                                when (code) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT,
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        val delta =
+                                            if (code == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L
+                                            else 10_000L
+                                        val target =
+                                            (positionMs + delta).coerceIn(0L, durationMs)
+                                        player.seekTo(target)
+                                        positionMs = target
+                                        lastInteraction = System.currentTimeMillis()
+                                        consumedKeys += code
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_CENTER,
+                                    KeyEvent.KEYCODE_ENTER,
+                                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                        if (event.nativeKeyEvent.repeatCount == 0) {
+                                            if (player.isPlaying) player.pause() else player.play()
+                                            lastInteraction = System.currentTimeMillis()
+                                        }
+                                        consumedKeys += code
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            },
+                    ) {
+                        Text(
+                            text = formatPlayerTime(positionMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                        )
+                        Slider(
+                            value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+                            onValueChange = {
+                                positionMs = it.toLong()
+                                player.seekTo(positionMs)
+                                lastInteraction = System.currentTimeMillis()
+                            },
+                            valueRange = 0f..durationMs.toFloat(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = formatPlayerTime(durationMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvPlaybackButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) OrangeMain else Color.Transparent,
+                shape = RoundedCornerShape(10.dp),
+            ),
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatPlayerTime(timeMs: Long): String {
+    val totalSeconds = (timeMs.coerceAtLeast(0L) / 1_000L)
+    val hours = totalSeconds / 3_600
+    val minutes = (totalSeconds % 3_600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
     }
 }
 
