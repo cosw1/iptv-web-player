@@ -20,7 +20,7 @@ import javax.inject.Inject
 data class ServerOption(val label: String, val url: String)
 
 val PREDEFINED_SERVERS = listOf(
-    ServerOption("Mas TV", "http://mtv.bo:80"),
+    ServerOption("Mas tv", "http://mtv.bo:80"),
     ServerOption("GX MAX", "http://gxmax.biz:80"),
     ServerOption("ZONA TV", "https://flowpremium.digital:2087")
 )

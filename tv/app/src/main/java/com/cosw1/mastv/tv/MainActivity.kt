@@ -80,7 +80,13 @@ fun MastvMobileApp() {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("mastv_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
-    val servers = remember { listOf(ServerOption("Mas tv", "http://mtv.bo:80")) }
+    val servers = remember {
+        listOf(
+            ServerOption("Mas tv", "http://mtv.bo:80"),
+            ServerOption("GX MAX", "http://gxmax.biz:80"),
+            ServerOption("ZONA TV", "https://flowpremium.digital:2087"),
+        )
+    }
 
     var loggedIn by remember { mutableStateOf(false) }
     var selectedServer by remember { mutableStateOf(servers[0]) }

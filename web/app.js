@@ -50,6 +50,8 @@ document.getElementById('login-form').onsubmit = async (e) => {
 
 function fillAccountCard() {
     const i = session.info;
+    document.getElementById('set-server-name').textContent =
+        document.getElementById('server').selectedOptions[0].textContent;
     document.getElementById('set-username').textContent = i.username;
     document.getElementById('set-status').textContent = i.status || 'ACTIVO';
     document.getElementById('set-cons').textContent = `${i.active_cons || 0}/${i.max_connections || 1}`;
