@@ -29,9 +29,9 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
       <div>
         <label class="text-[11px] uppercase text-zinc-400 font-bold">Servidor</label>
         <select id="server" class="w-full mt-1 bg-[#1e1e1e] border border-zinc-700 rounded-xl px-3.5 py-3 text-sm outline-none focus:border-[#ff5e00]">
-          <option value="srv1">Mas TV</option>
-                            <option value="srv2">GX MAX</option>
-                            <option value="srv3">ZONA TV</option>
+          <option value="srv1">Mas tv</option>
+          <option value="srv2">GX MAX</option>
+          <option value="srv3">ZONA TV</option>
         </select>
       </div>
       <div>
@@ -188,7 +188,7 @@ body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-seri
           <i class="fa-solid fa-chevron-right text-zinc-600"></i>
         </div>
         <div class="p-3.5 flex items-center justify-between">
-          <div class="flex items-center gap-3"><i class="fa-solid fa-server text-sky-400 text-base"></i><div><p class="font-bold">Servidor conectado</p><p class="text-zinc-500 text-[11px]">En uso: Mas tv</p></div></div>
+          <div class="flex items-center gap-3"><i class="fa-solid fa-server text-sky-400 text-base"></i><div><p class="font-bold">Servidor conectado</p><p class="text-zinc-500 text-[11px]">En uso: <span id="set-server-name">Mas tv</span></p></div></div>
         </div>
         <div onclick="localStorage.removeItem('iptv_creds');alert('Caché limpiado')" class="p-3.5 flex items-center justify-between cursor-pointer hover:bg-zinc-800/50">
           <div class="flex items-center gap-3"><i class="fa-solid fa-broom text-amber-400 text-base"></i><div><p class="font-bold">Limpiar Caché</p><p class="text-zinc-500 text-[11px]">Borrar datos guardados localmente</p></div></div>
