@@ -17,6 +17,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+data class ServerOption(val label: String, val url: String)
+
+val PREDEFINED_SERVERS = listOf(
+    ServerOption("Mas TV", "http://mtv.bo:80"),
+    ServerOption("GX MAX", "http://gxmax.biz:80"),
+    ServerOption("ZONA TV", "https://flowpremium.digital:2087")
+)
+
 @HiltViewModel
 class AddSourceViewModel @Inject constructor(
     private val repository: SourceRepository,
@@ -25,13 +33,14 @@ class AddSourceViewModel @Inject constructor(
     enum class Tab { M3U, XTREAM }
 
     data class UiState(
-        val tab: Tab = Tab.M3U,
+        val tab: Tab = Tab.XTREAM,
+        val selectedServerIndex: Int = 0,
         val listName: String = "",
         val listUrl: String = "",
-        val server: String = "",
+        val server: String = PREDEFINED_SERVERS[0].url,
         val username: String = "",
         val password: String = "",
-        val accountName: String = "",
+        val accountName: String = PREDEFINED_SERVERS[0].label,
         val showPassword: Boolean = false,
         val busy: Boolean = false,
         val step: SyncStep? = null,
@@ -47,6 +56,18 @@ class AddSourceViewModel @Inject constructor(
 
     private var job: Job? = null
 
+    fun onServerSelect(index: Int) {
+        val chosen = PREDEFINED_SERVERS.getOrNull(index) ?: return
+        _uiState.update {
+            it.copy(
+                selectedServerIndex = index,
+                server = chosen.url,
+                accountName = chosen.label,
+                errorRes = null
+            )
+        }
+    }
+
     fun onTabSelect(tab: Tab) = _uiState.update { it.copy(tab = tab, errorRes = null) }
     fun onListNameChange(value: String) = _uiState.update { it.copy(listName = value) }
     fun onListUrlChange(value: String) = _uiState.update { it.copy(listUrl = value) }
@@ -56,48 +77,30 @@ class AddSourceViewModel @Inject constructor(
     fun onAccountNameChange(value: String) = _uiState.update { it.copy(accountName = value) }
     fun onTogglePassword() = _uiState.update { it.copy(showPassword = !it.showPassword) }
 
-    fun addM3uList() {
-        val state = _uiState.value
-        if (state.busy) return
-        if (state.listUrl.isBlank()) {
-            _uiState.update { it.copy(errorRes = R.string.source_error_url_required) }
-            return
-        }
-        launchImport {
-            repository.addM3uUrl(state.listName.takeIf { it.isNotBlank() }, state.listUrl)
-        }
-    }
-
-    fun addM3uFile(uri: String) {
-        val state = _uiState.value
-        if (state.busy) return
-        launchImport {
-            repository.addM3uFile(state.listName.takeIf { it.isNotBlank() }, uri)
-        }
-    }
-
-    fun addDemoList(name: String) {
-        if (_uiState.value.busy) return
-        launchImport {
-            repository.addM3uUrl(name, DEMO_URL)
-        }
-    }
-
     fun loginXtream() {
         val state = _uiState.value
-        if (state.busy) return
-        if (state.server.isBlank() || state.username.isBlank() || state.password.isBlank()) {
-            _uiState.update { it.copy(errorRes = R.string.source_error_fields_required) }
-            return
-        }
+        val activeServer = PREDEFINED_SERVERS.getOrNull(state.selectedServerIndex) ?: PREDEFINED_SERVERS[0]
         launchImport {
-            repository.loginAndSyncXtream(
-                state.accountName.takeIf { it.isNotBlank() },
-                state.server,
-                state.username,
-                state.password,
+            repository.addXtream(
+                server = activeServer.url,
+                username = state.username,
+                password = state.password,
+                displayName = activeServer.label,
             )
         }
+    }
+
+    fun addM3uList() {
+        val state = _uiState.value
+        launchImport { repository.addM3uUrl(state.listUrl, state.listName) }
+    }
+
+    fun addM3uFile(uriString: String) {
+        launchImport { repository.addM3uFile(uriString, "") }
+    }
+
+    fun addDemoList(displayName: String) {
+        launchImport { repository.addM3uUrl(DEMO_URL, displayName) }
     }
 
     private fun launchImport(block: () -> kotlinx.coroutines.flow.Flow<SourceSyncPhase>) {
@@ -161,6 +164,6 @@ class AddSourceViewModel @Inject constructor(
     }
 
     private companion object {
-        const val DEMO_URL = "https://iptv-org.github.io/iptv/countries/us.m3u"
+        const val DEMO_URL = "https://github.io"
     }
 }
