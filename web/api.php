@@ -3,7 +3,7 @@ error_reporting(0);
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 
-$SERVERS = ['srv1' => 'http://mtv.bo:80'];
+$SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
 $srv  = trim($_POST['server'] ?? 'srv1');
 $user = urlencode(trim($_POST['username'] ?? ''));
 $pass = urlencode(trim($_POST['password'] ?? ''));
@@ -12,12 +12,12 @@ $cat  = urlencode(trim($_POST['category_id'] ?? ''));
 $vod  = urlencode(trim($_POST['vod_id'] ?? ''));
 $ser  = urlencode(trim($_POST['series_id'] ?? ''));
 
-if (!isset($SERVERS[$srv]) || !$user || !$pass) {
+if (!isset($SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
     echo json_encode(['error' => 'Datos incompletos']);
     exit;
 }
 
-$dns = rtrim($SERVERS[$srv], '/');
+$dns = rtrim($SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
 $url = $dns . '/player_api.php?username=' . $user . '&password=' . $pass;
 if ($act) $url .= '&action=' . $act;
 if ($cat) $url .= '&category_id=' . $cat;

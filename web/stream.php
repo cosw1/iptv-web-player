@@ -2,7 +2,7 @@
 error_reporting(0);
 set_time_limit(0);
 
-$SERVERS = ['srv1' => 'http://mtv.bo:80'];
+$SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
 $srv  = $_GET['s'] ?? 'srv1';
 $type = $_GET['t'] ?? 'movie';
 $user = $_GET['u'] ?? '';
@@ -10,12 +10,12 @@ $pass = $_GET['p'] ?? '';
 $id   = $_GET['id'] ?? '';
 $ext  = $_GET['ext'] ?? 'mp4';
 
-if (!isset($SERVERS[$srv]) || !$user || !$pass || !$id) {
+if (!isset($SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
     http_response_code(400);
     exit;
 }
 
-$dns = rtrim($SERVERS[$srv], '/');
+$dns = rtrim($SERVERS = ["srv1" => "http://mtv.bo:80", "srv2" => "http://gxmax.biz:80", "srv3" => "https://flowpremium.digital:2087"];
 $url = "{$dns}/{$type}/" . urlencode($user) . "/" . urlencode($pass) . "/{$id}.{$ext}";
 
 $headers = ["User-Agent: IPTVSmartersPlayer/1.0"];
