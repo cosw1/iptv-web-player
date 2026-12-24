@@ -182,7 +182,28 @@ fun MastvMobileApp() {
             NavigationBar(containerColor = Color(0xFF111111)) {
                 val navs = listOf("INICIO" to Icons.Default.Home, "VIVO" to Icons.Default.Tv, "PARTIDOS" to Icons.Default.EmojiEvents, "DRAMABOX" to Icons.Default.Movie, "AJUSTES" to Icons.Default.Settings)
                 navs.forEachIndexed { idx, p ->
-                    NavigationBarItem(selected = currentTab == idx, onClick = { if (idx != 1) exoPlayer.pause(); currentTab = idx }, icon = { Icon(p.second, null) }, label = { Text(p.first, fontSize = 9.sp, fontWeight = FontWeight.Bold) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = OrangeMain, selectedTextColor = OrangeMain, indicatorColor = Color.Transparent, unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray))
+                    NavigationBarItem(
+                        selected = currentTab == idx,
+                        onClick = { if (idx != 1) exoPlayer.pause(); currentTab = idx },
+                        icon = { Icon(p.second, null, modifier = Modifier.size(20.dp)) },
+                        label = {
+                            Text(
+                                p.first,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = OrangeMain,
+                            selectedTextColor = OrangeMain,
+                            indicatorColor = Color.Transparent,
+                            unselectedIconColor = Color.Gray,
+                            unselectedTextColor = Color.Gray,
+                        ),
+                    )
                 }
             }
         }

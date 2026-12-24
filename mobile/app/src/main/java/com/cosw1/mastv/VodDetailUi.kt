@@ -175,6 +175,8 @@ fun FastMovieDetailScreen(dns: String, user: String, pass: String, item: StreamI
     var posMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf(1L) }
     var activeUrl by remember { mutableStateOf("$dns/movie/$user/$pass/${item.id}.${item.ext}") }
+    var activeEpisodeLabel by remember { mutableStateOf("") }
+    var selectedSeason by remember { mutableStateOf("") }
     var rating by remember { mutableStateOf("4.0") }
     var plot by remember { mutableStateOf("") }
     var episodes by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -206,7 +208,11 @@ fun FastMovieDetailScreen(dns: String, user: String, pass: String, item: StreamI
                     }
                 }
                 episodes = list
-                if (list.isNotEmpty()) activeUrl = list.first().second
+                if (list.isNotEmpty()) {
+                    activeUrl = list.first().second
+                    activeEpisodeLabel = list.first().first
+                    selectedSeason = list.first().first.substringBefore(" •")
+                }
             }
         } catch (_: Exception) {}
     }
@@ -256,6 +262,28 @@ fun FastMovieDetailScreen(dns: String, user: String, pass: String, item: StreamI
                     Text(fmtTime(posMs), color = Color.White, fontSize = 11.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(fmtTime(durMs), color = Color.White, fontSize = 11.sp)
+                        if (isSeries) {
+                            Text(
+                                "Siguiente episodio >|",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(OrangeMain)
+                                    .clickable {
+                                        val idx = episodes.indexOfFirst { it.second == activeUrl }
+                                        val next = episodes.getOrNull(idx + 1)
+                                        if (next != null) {
+                                            activeUrl = next.second
+                                            activeEpisodeLabel = next.first
+                                            selectedSeason = next.first.substringBefore(" •")
+                                            startPlayback(next.second)
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
                         Icon(if (fullscreenMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, null, tint = Color.White, modifier = Modifier.size(22.dp).clickable { toggleFullscreen(!fullscreenMode) })
                     }
                 }
@@ -319,14 +347,50 @@ Text(plot, color = Color.LightGray, fontSize = 12.sp, lineHeight = 16.sp, modifi
 }
 if (isSeries && episodes.isNotEmpty()) {
 Text("EPISODIOS", color = OrangeMain, fontWeight = FontWeight.Black, fontSize = 13.sp)
-episodes.chunked(3).forEach { rowEps ->
-Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-rowEps.forEach { (label, epUrl) ->
-Button(onClick = { startPlayback(epUrl) }, colors = ButtonDefaults.buttonColors(containerColor = CardDark), shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) {
-Text(label, fontSize = 11.sp, color = Color.White, maxLines = 1)
+val seasons = episodes.map { it.first.substringBefore(" •") }.distinct()
+LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+items(seasons) { season ->
+val selected = season == selectedSeason
+Text(
+season,
+color = Color.White,
+fontSize = 12.sp,
+fontWeight = FontWeight.Black,
+modifier = Modifier
+.clip(CircleShape)
+.background(if (selected) OrangeMain else CardDark)
+.clickable { selectedSeason = season }
+.padding(horizontal = 16.dp, vertical = 8.dp)
+)
 }
 }
-repeat(3 - rowEps.size) { Spacer(Modifier.weight(1f)) }
+Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+episodes.filter { it.first.substringBefore(" •") == selectedSeason }.forEach { (label, epUrl) ->
+val active = epUrl == activeUrl
+Row(
+Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (active) OrangeMain.copy(alpha = .18f) else CardDark).border(if (active) 1.dp else 0.dp, if (active) OrangeMain else Color.Transparent, RoundedCornerShape(10.dp)).clickable {
+activeUrl = epUrl
+activeEpisodeLabel = label
+startPlayback(epUrl)
+}.padding(10.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Icon(
+if (active) Icons.Default.VolumeUp else Icons.Default.PlayArrow,
+null,
+tint = if (active) OrangeMain else Color.Gray,
+modifier = Modifier.size(20.dp)
+)
+Spacer(Modifier.width(10.dp))
+Text(label.substringAfter(" • "), color = if (active) OrangeMain else Color.White, fontSize = 12.sp, fontWeight = if (active) FontWeight.Black else FontWeight.Bold, modifier = Modifier.weight(1f))
+IconButton(onClick = {
+try {
+val req = DownloadManager.Request(Uri.parse(epUrl)).setTitle(label).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "${item.name}-${label}.mp4")
+(ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+Toast.makeText(ctx, "Descargando episodio...", Toast.LENGTH_SHORT).show()
+} catch (_: Exception) {}
+}) {
+Icon(Icons.Default.Download, null, tint = Color.White)
 }
 }
 }
