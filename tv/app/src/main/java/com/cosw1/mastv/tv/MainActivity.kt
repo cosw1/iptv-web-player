@@ -647,18 +647,18 @@ fun LiveTvScreen(
                         useController = true
                         controllerShowTimeoutMs = 3_000
                         this.resizeMode = resizeMode
-                        setControllerVisibilityListener { visibility ->
+                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                             controlsVisible = visibility == View.VISIBLE
-                        }
+                        })
                     }
                 },
                 update = { view ->
                     view.player = player
                     view.controllerShowTimeoutMs = 3_000
                     view.resizeMode = resizeMode
-                    view.setControllerVisibilityListener { visibility ->
+                    view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                         controlsVisible = visibility == View.VISIBLE
-                    }
+                    })
                 },
                 modifier = Modifier.fillMaxSize(),
             )
