@@ -3,9 +3,12 @@ package com.cosw1.mastv.tv
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.util.Rational
 import androidx.activity.ComponentActivity
@@ -43,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -79,7 +84,14 @@ data class StreamItem(
     val categoryId: String = "",
 )
 
+@UnstableApi
+private fun createLivePlayerView(context: Context): PlayerView =
+    LayoutInflater.from(context).inflate(R.layout.live_player_view, null, false) as PlayerView
+
 class MainActivity : ComponentActivity() {
+    var isPipMode by mutableStateOf(false)
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -87,6 +99,14 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = BgDark) { MastvMobileApp() }
             }
         }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isPipMode = isInPictureInPictureMode
     }
 }
 
@@ -102,6 +122,7 @@ suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
 @Composable
 fun MastvMobileApp() {
     val ctx = LocalContext.current
+    val isPipMode = (ctx as? MainActivity)?.isPipMode == true
     val prefs = remember { ctx.getSharedPreferences("mastv_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val servers = remember {
@@ -123,6 +144,7 @@ fun MastvMobileApp() {
     var m3uMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fullscreenVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
     var selectedLiveChannel by remember { mutableStateOf<StreamItem?>(null) }
+    var fullscreenLive by remember { mutableStateOf(false) }
 
     val exoPlayer = remember {
         val ds = DefaultHttpDataSource.Factory().setUserAgent("IPTVSmartersPlayer/1.0").setAllowCrossProtocolRedirects(true)
@@ -130,6 +152,14 @@ fun MastvMobileApp() {
     }
     DisposableEffect(Unit) { onDispose { exoPlayer.release() } }
     fun playUrl(url: String) { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
+
+    if (isPipMode) {
+        AndroidView(
+            factory = { createLivePlayerView(it).apply { player = exoPlayer } },
+            modifier = Modifier.fillMaxSize().background(Color.Black),
+        )
+        return
+    }
 
     if (fullscreenVideo != null) {
         TvFullscreenPlayer(
@@ -205,7 +235,7 @@ fun MastvMobileApp() {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF111111)) {
+            if (!(currentTab == 1 && fullscreenLive)) NavigationBar(containerColor = Color(0xFF111111)) {
                 val navs = listOf("INICIO" to Icons.Default.Home, "VIVO" to Icons.Default.Tv, "PARTIDOS" to Icons.Default.EmojiEvents, "DRAMABOX" to Icons.Default.Movie, "AJUSTES" to Icons.Default.Settings)
                 navs.forEachIndexed { idx, p ->
                     NavigationBarItem(
@@ -214,6 +244,7 @@ fun MastvMobileApp() {
                             if (idx != 1) {
                                 exoPlayer.pause()
                                 selectedLiveChannel = null
+                                fullscreenLive = false
                             }
                             currentTab = idx
                         },
@@ -251,6 +282,7 @@ fun MastvMobileApp() {
                     exoPlayer,
                     initialChannel = selectedLiveChannel,
                     onPlay = { playUrl(it) },
+                    onFullscreenChanged = { fullscreenLive = it },
                     onEnterPip = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             (ctx as? Activity)?.enterPictureInPictureMode(
@@ -596,6 +628,7 @@ private fun formatPlayerTime(timeMs: Long): String {
 }
 
 @Composable
+@OptIn(UnstableApi::class)
 fun LiveTvScreen(
     dns: String,
     user: String,
@@ -604,15 +637,96 @@ fun LiveTvScreen(
     player: ExoPlayer,
     initialChannel: StreamItem?,
     onPlay: (String) -> Unit,
+    onFullscreenChanged: (Boolean) -> Unit,
     onEnterPip: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val activity = context as? Activity
     var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
     var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
     var channels by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
     var activeCh by remember { mutableStateOf<StreamItem?>(null) }
     var search by remember { mutableStateOf("") }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
-    var controlsVisible by remember { mutableStateOf(true) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    var aspectLabel by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(aspectLabel) {
+        if (aspectLabel != null) {
+            delay(2_000)
+            aspectLabel = null
+        }
+    }
+
+    DisposableEffect(fullscreen) {
+        val window = activity?.window
+        val controller = window?.let { WindowInsetsControllerCompat(it, it.decorView) }
+        if (fullscreen) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    fun changeAspectRatio() {
+        resizeMode = when (resizeMode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        aspectLabel = when (resizeMode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Rellenar"
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
+            else -> "Ajustar"
+        }
+    }
+
+    fun setFullscreen(enabled: Boolean) {
+        fullscreen = enabled
+        onFullscreenChanged(enabled)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onFullscreenChanged(false) }
+    }
+
+    fun playChannelAt(index: Int) {
+        if (channels.isEmpty()) return
+        val channel = channels[index.coerceIn(channels.indices)]
+        activeCh = channel
+        onPlay(m3uMap[channel.name.trim().lowercase(Locale.ROOT)] ?: "$dns/live/$user/$pass/${channel.id}")
+    }
+
+    fun stepChannel(delta: Int) {
+        val index = channels.indexOf(activeCh)
+        val nextIndex = if (index >= 0) {
+            index + delta
+        } else if (delta > 0) {
+            0
+        } else {
+            channels.lastIndex
+        }
+        if (channels.isNotEmpty()) playChannelAt(nextIndex)
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -638,58 +752,98 @@ fun LiveTvScreen(
         } catch (_: Exception) {}
     }
 
+    if (fullscreen) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            LivePlayerSurface(player, resizeMode, Modifier.fillMaxSize())
+            Text(
+                activeCh?.name ?: "MASTV EN VIVO",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                    .background(Color.Black.copy(0.6f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp)
+                    .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onEnterPip) {
+                    Icon(Icons.Default.PictureInPictureAlt, "Imagen en imagen", tint = Color.White)
+                }
+                IconButton(onClick = ::changeAspectRatio) {
+                    Icon(Icons.Default.AspectRatio, "Cambiar relación de aspecto", tint = Color.White)
+                }
+                LiveFullscreenToggle(fullscreen) { setFullscreen(!fullscreen) }
+            }
+            TvLiveChannelControls(
+                isPlaying = isPlaying,
+                onPrevious = { stepChannel(-1) },
+                onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
+                onNext = { stepChannel(1) },
+                modifier = Modifier.align(Alignment.Center),
+            )
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                    .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("● EN VIVO", color = OrangeMain, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
+                IconButton(onClick = ::changeAspectRatio) {
+                    Icon(Icons.Default.AspectRatio, "Cambiar relación de aspecto", tint = Color.White)
+                }
+                LiveFullscreenToggle(fullscreen) { setFullscreen(!fullscreen) }
+            }
+            AspectModeLabel(aspectLabel)
+        }
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-            AndroidView(
-                factory = { viewContext ->
-                    PlayerView(viewContext).apply {
-                        this.player = player
-                        useController = true
-                        controllerShowTimeoutMs = 3_000
-                        this.resizeMode = resizeMode
-                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                            controlsVisible = visibility == View.VISIBLE
-                        })
-                    }
-                },
-                update = { view ->
-                    view.player = player
-                    view.controllerShowTimeoutMs = 3_000
-                    view.resizeMode = resizeMode
-                    view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                        controlsVisible = visibility == View.VISIBLE
-                    })
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            LivePlayerSurface(player, resizeMode, Modifier.fillMaxSize())
             Text(activeCh?.name ?: "MASTV EN VIVO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(10.dp).background(Color.Black.copy(0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
-            if (controlsVisible) {
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp)
-                        .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onEnterPip, modifier = Modifier.size(42.dp)) {
-                        Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Imagen en imagen", tint = Color.White)
-                    }
-                    IconButton(
-                        onClick = {
-                            resizeMode = when (resizeMode) {
-                                AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            }
-                        },
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        Icon(Icons.Default.AspectRatio, contentDescription = "Cambiar relación de aspecto", tint = Color.White)
-                    }
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(6.dp)
+                    .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onEnterPip, modifier = Modifier.size(42.dp)) {
+                    Icon(Icons.Default.PictureInPictureAlt, "Imagen en imagen", tint = Color.White)
                 }
+                IconButton(onClick = ::changeAspectRatio, modifier = Modifier.size(42.dp)) {
+                    Icon(Icons.Default.AspectRatio, "Cambiar relación de aspecto", tint = Color.White)
+                }
+                LiveFullscreenToggle(fullscreen) { setFullscreen(!fullscreen) }
             }
+            TvLiveChannelControls(
+                isPlaying = isPlaying,
+                onPrevious = { stepChannel(-1) },
+                onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
+                onNext = { stepChannel(1) },
+                modifier = Modifier.align(Alignment.Center),
+            )
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                    .background(Color.Black.copy(0.68f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("● EN VIVO", color = OrangeMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            AspectModeLabel(aspectLabel)
         }
         Row(Modifier.fillMaxWidth().background(Color(0xFF121212)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("${activeCat?.name ?: "CANALES"} >", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Buscar...", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.width(140.dp).height(44.dp))
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Buscar canal...", fontSize = 11.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, "Buscar", tint = Color.Gray) },
+                singleLine = true,
+                modifier = Modifier.width(175.dp).height(56.dp),
+            )
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
             LazyColumn(Modifier.weight(0.38f).fillMaxSize().background(Color(0xFF0D0D0D))) {
@@ -705,7 +859,7 @@ fun LiveTvScreen(
             LazyColumn(Modifier.weight(0.62f).fillMaxSize().background(Color(0xFF111111))) {
                 itemsIndexed(filtered) { idx, ch ->
                     val sel = ch.id == activeCh?.id
-                    Row(Modifier.fillMaxWidth().background(if (sel) OrangeMain.copy(0.18f) else Color.Transparent).clickable { activeCh = ch; onPlay(m3uMap[ch.name.trim().lowercase()] ?: "$dns/live/$user/$pass/${ch.id}") }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().background(if (sel) OrangeMain.copy(0.18f) else Color.Transparent).clickable { playChannelAt(channels.indexOf(ch)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${idx + 1}", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
                         AsyncImage(model = ch.icon, contentDescription = null, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(6.dp)).background(Color.White).padding(2.dp), contentScale = ContentScale.Fit)
                         Spacer(Modifier.width(10.dp)); Text(ch.name, color = if (sel) OrangeMain else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -713,6 +867,71 @@ fun LiveTvScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TvLiveChannelControls(
+    isPlaying: Boolean,
+    onPrevious: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TvPlaybackButton("|<", Icons.Default.SkipPrevious, onPrevious)
+        TvPlaybackButton(
+            if (isPlaying) "Pausar" else "Reproducir",
+            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+            onTogglePlay,
+        )
+        TvPlaybackButton(">|", Icons.Default.SkipNext, onNext)
+    }
+}
+
+@Composable
+@OptIn(UnstableApi::class)
+private fun LivePlayerSurface(
+    player: ExoPlayer,
+    resizeMode: Int,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        factory = { createLivePlayerView(it).apply { this.player = player } },
+        update = { view ->
+            view.player = player
+            view.resizeMode = resizeMode
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun LiveFullscreenToggle(fullscreen: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        Icon(
+            if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+            contentDescription = if (fullscreen) "Salir de pantalla completa" else "Pantalla completa",
+            tint = Color.White,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.AspectModeLabel(label: String?) {
+    if (label != null) {
+        Text(
+            label,
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 
