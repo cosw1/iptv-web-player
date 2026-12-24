@@ -67,6 +67,12 @@ val CardDark = Color(0xFF141414)
 
 data class ServerOption(val name: String, val url: String)
 data class CategoryItem(val id: String, val name: String)
+data class PlatformBrand(
+    val name: String,
+    val tokens: List<String>,
+    val background: Color,
+    val foreground: Color = Color.White,
+)
 data class StreamItem(
     val id: String,
     val name: String,
@@ -85,6 +91,24 @@ class SessionApiCache {
         return lock.withLock {
             synchronized(responses) { responses[url] } ?: fetchText(url).also { response ->
                 synchronized(responses) { responses[url] = response }
+            }
+
+            class SessionCatalogCache {
+                data class Snapshot(
+                    val categories: List<CategoryItem>,
+                    val items: List<StreamItem>,
+                    val activeCategoryId: String?,
+                )
+
+                private val snapshots = mutableMapOf<String, Snapshot>()
+
+                fun get(key: String): Snapshot? = synchronized(snapshots) { snapshots[key] }
+
+                fun put(key: String, snapshot: Snapshot) {
+                    synchronized(snapshots) { snapshots[key] = snapshot }
+                }
+
+                fun clear() = synchronized(snapshots) { snapshots.clear() }
             }
         }
     }
@@ -175,6 +199,7 @@ fun MastvMobileApp() {
     var selectedLiveChannel by remember { mutableStateOf<StreamItem?>(null) }
     var fullscreenLive by remember { mutableStateOf(false) }
     val apiCache = remember { SessionApiCache() }
+    val catalogCache = remember { SessionCatalogCache() }
 
     val exoPlayer = remember {
         val ds = DefaultHttpDataSource.Factory().setUserAgent("IPTVSmartersPlayer/1.0").setAllowCrossProtocolRedirects(true)
@@ -302,7 +327,7 @@ fun MastvMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(BgDark)) {
             when (currentTab) {
-                0 -> FastVodHomeScreen(selectedServer.url, username, password, false, exoPlayer, apiCache)
+                0 -> FastVodHomeScreen(selectedServer.url, username, password, false, exoPlayer, apiCache, catalogCache)
                 1 -> LiveTvScreen(
                     selectedServer.url, username, password, m3uMap, exoPlayer, apiCache,
                     initialChannel = selectedLiveChannel,
@@ -323,8 +348,8 @@ fun MastvMobileApp() {
                     currentTab = 1
                     playUrl(m3uMap[channel.name.trim().lowercase(Locale.ROOT)] ?: "${selectedServer.url}/live/$username/$password/${channel.id}")
                 }
-                3 -> FastVodHomeScreen(selectedServer.url, username, password, true, exoPlayer, apiCache)
-                4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); apiCache.clear(); loggedIn = false }
+                3 -> FastVodHomeScreen(selectedServer.url, username, password, true, exoPlayer, apiCache, catalogCache)
+                4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); apiCache.clear(); catalogCache.clear(); loggedIn = false }
             }
         }
     }

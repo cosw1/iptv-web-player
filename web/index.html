@@ -93,10 +93,10 @@ nav.fixed.bottom-0>button>span{display:block;width:100%;overflow:hidden;white-sp
         <div id="hero-dots" class="relative z-10 flex justify-center gap-1.5 mt-3"></div>
       </div>
 
-      <!-- Categorías tipo Plataformas -->
+      <!-- Carrusel de plataformas -->
       <div>
-        <h3 class="text-xs font-bold uppercase text-zinc-400 mb-2">Categorías</h3>
-        <div id="home-cats" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+        <h3 class="text-xs font-bold uppercase text-zinc-400 mb-2">Plataformas</h3>
+        <div id="home-cats" class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
       </div>
 
       <!-- Cuadrícula de Estrenos -->
@@ -215,8 +215,8 @@ nav.fixed.bottom-0>button>span{display:block;width:100%;overflow:hidden;white-sp
 </div>
 
 <!-- MODAL REPRODUCTOR VOD / SERIES -->
-<div id="media-modal" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-3">
-  <div class="bg-[#161616] border border-zinc-800 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+<div id="media-modal" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-3" onclick="if(event.target === this) closeMediaModal()" role="dialog" aria-modal="true">
+  <div class="bg-[#161616] border border-zinc-800 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden" onclick="event.stopPropagation()">
     <div class="px-4 py-3 border-b border-zinc-800 flex justify-between items-center">
       <div class="flex items-center gap-3 min-w-0"><button type="button" onclick="closeMediaModal()" class="w-8 h-8 rounded-full bg-zinc-800 hover:bg-[#ff5e00] text-white flex items-center justify-center shrink-0 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><h3 id="modal-title" class="font-bold text-sm text-white truncate"></h3></div>
       <button onclick="closeMediaModal()" class="text-zinc-400 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>

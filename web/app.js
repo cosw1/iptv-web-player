@@ -1,6 +1,30 @@
 let session = { server: 'srv1', dns: '', username: '', password: '', info: {} };
 let homeType = 'vod', homeItems = [], liveChannels = [], dramaItems = [], hls = null, heroIdx = 0;
 
+const tabCache = {
+    vodCategories: null,
+    seriesCategories: null,
+    vodItemsByCategory: new Map(),
+    seriesItemsByCategory: new Map(),
+    liveCategories: null,
+    liveItemsByCategory: new Map(),
+    liveInitialized: false,
+    sportsInitialized: false,
+    dramaInitialized: false,
+};
+const apiResponseCache = new Map();
+
+const platformBrands = [
+    { name: "Netflix", tokens: ["netflix"], style: "bg-[#e50914] text-white" },
+    { name: "Prime Video", tokens: ["prime video", "amazon prime", "primevideo"], style: "bg-[#0f79af] text-white" },
+    { name: "Disney+", tokens: ["disney", "disney+"], style: "bg-[#102f91] text-white" },
+    { name: "HBO Max", tokens: ["hbo", "hbo max", "max"], style: "bg-gradient-to-r from-[#4b1e99] to-[#7326e7] text-white" },
+    { name: "Paramount+", tokens: ["paramount", "paramount+"], style: "bg-[#1046b9] text-white" },
+    { name: "ViX", tokens: ["vix", "vix+"], style: "bg-gradient-to-r from-[#ff6b00] to-[#ff0a45] text-white" },
+    { name: "Crunchyroll", tokens: ["crunchyroll"], style: "bg-[#f47521] text-white" },
+    { name: "Apple TV+", tokens: ["apple tv", "apple tv+"], style: "bg-[#f5f5f7] text-black" },
+];
+
 window.addEventListener('DOMContentLoaded', () => {
     const s = JSON.parse(localStorage.getItem('iptv_creds') || 'null');
     if (s) {
@@ -20,8 +44,12 @@ async function callApi(params = {}) {
     fd.append('username', session.username);
     fd.append('password', session.password);
     for (const k in params) fd.append(k, params[k]);
+    const cacheKey = JSON.stringify([session.server, session.username, session.password, params]);
+    if (apiResponseCache.has(cacheKey)) return apiResponseCache.get(cacheKey);
     const r = await fetch('api.php', { method: 'POST', body: fd });
-    return await r.json();
+    const data = await r.json();
+    apiResponseCache.set(cacheKey, data);
+    return data;
 }
 
 document.getElementById('login-form').onsubmit = async (e) => {
@@ -67,6 +95,12 @@ function fillAccountCard() {
 
 document.getElementById('btn-logout').onclick = () => { if (hls) hls.destroy(); location.reload(); };
 
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !document.getElementById("media-modal").classList.contains("hidden")) {
+        closeMediaModal();
+    }
+});
+
 function switchTab(tab) {
     ['inicio','vivo','partidos','dramabox','ajustes'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
@@ -74,9 +108,9 @@ function switchTab(tab) {
         nav.classList.toggle('tab-active', t === tab);
         nav.classList.toggle('text-zinc-500', t !== tab);
     });
-    if (tab === 'vivo' && document.getElementById('live-cats').children.length === 0) initLive();
-    if (tab === 'partidos' && document.getElementById('sports-channels').children.length === 0) initPartidos();
-    if (tab === 'dramabox' && dramaItems.length === 0) initDramabox();
+    if (tab === 'vivo' && !tabCache.liveInitialized) initLive();
+    if (tab === 'partidos' && !tabCache.sportsInitialized) initPartidos();
+    if (tab === 'dramabox' && !tabCache.dramaInitialized) initDramabox();
 }
 
 let heroTimer = null;
@@ -85,21 +119,80 @@ async function switchHomeSub(type) {
     document.getElementById("sub-vod").className = type === "vod" ? "pb-1.5 border-b-2 border-[#ff5e00] text-white" : "pb-1.5 border-b-2 border-transparent text-zinc-400";
     document.getElementById("sub-series").className = type === "series" ? "pb-1.5 border-b-2 border-[#ff5e00] text-white" : "pb-1.5 border-b-2 border-transparent text-zinc-400";
     document.getElementById("home-grid-title").innerHTML = `<span class="text-[#ff5e00] mr-1">🔥</span> ${type === "vod" ? "HOY RECOMIENDA" : "SERIES DESTACADAS"}`;
-    const cats = await callApi({ action: type === "vod" ? "get_vod_categories" : "get_series_categories" });
+    const catKey = type === "vod" ? "vodCategories" : "seriesCategories";
+    let cats = tabCache[catKey];
+    if (!cats) {
+        cats = await callApi({ action: type === "vod" ? "get_vod_categories" : "get_series_categories" });
+        tabCache[catKey] = Array.isArray(cats) ? cats : [];
+    }
     const box = document.getElementById("home-cats"); box.innerHTML = "";
-    if (!Array.isArray(cats)) return;
-    cats.forEach((c, idx) => {
+    if (!Array.isArray(cats)) cats = [];
+
+    platformBrands.forEach((platform) => {
         const b = document.createElement("button");
-        b.innerHTML = `<span class="block text-[11px] font-black uppercase tracking-tight leading-tight line-clamp-2">${c.category_name}</span>`;
-        b.className = "w-24 h-20 p-2 rounded-2xl bg-[#161616] border border-zinc-800 hover:border-[#ff5e00] flex items-center justify-center text-center shrink-0 transition";
+        b.innerHTML = `<span class="block text-[12px] font-black tracking-tight leading-tight">${platform.name}</span>`;
+        b.className = `w-28 h-20 px-3 rounded-2xl ${platform.style} border border-white/10 hover:scale-[1.03] active:scale-[0.98] flex items-center justify-center text-center shrink-0 transition shadow-lg`;
+        b.setAttribute("type", "button");
+        b.setAttribute("aria-label", `Filtrar ${platform.name}`);
         b.onclick = () => {
             document.querySelectorAll("#home-cats button").forEach(x => x.style.borderColor = "#27272a");
-            b.style.borderColor = "#ff5e00";
-            loadHomeItems(c.category_id);
+            b.style.borderColor = "#ffffff";
+            loadPlatformItems(platform);
         };
         box.appendChild(b);
-        if (idx === 0) b.click();
     });
+
+    if (platformBrands.length) box.firstElementChild?.click();
+}
+
+function normalizePlatformText(value) {
+    return String(value || "")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9+]+/gi, " ")
+        .trim().toLowerCase();
+}
+
+async function loadPlatformItems(platform) {
+    const cats = tabCache[homeType === "vod" ? "vodCategories" : "seriesCategories"] || [];
+    const matchingCategories = cats.filter(c => {
+        const name = normalizePlatformText(c.category_name);
+        return platform.tokens.some(token => name.includes(normalizePlatformText(token)));
+    });
+
+    const itemCache = tabCache[homeType === "vod" ? "vodItemsByCategory" : "seriesItemsByCategory"];
+    const categoriesToLoad = matchingCategories.length
+        ? matchingCategories
+        : cats;
+    let items = [];
+
+    for (const category of categoriesToLoad) {
+        let categoryItems = itemCache.get(category.category_id);
+        if (!categoryItems) {
+            categoryItems = await callApi({
+                action: homeType === "vod" ? "get_vod_streams" : "get_series",
+                category_id: category.category_id,
+            });
+            categoryItems = Array.isArray(categoryItems) ? categoryItems : [];
+            itemCache.set(category.category_id, categoryItems);
+        }
+        items.push(...categoryItems);
+    }
+
+    if (matchingCategories.length === 0) {
+        const platformTokens = platform.tokens.map(normalizePlatformText);
+        items = items.filter(item => {
+            const text = normalizePlatformText(`${item.name || ""} ${item.category_name || ""}`);
+            return platformTokens.some(token => text.includes(token));
+        });
+    }
+
+    const unique = new Map();
+    items.forEach(item => unique.set(homeType === "vod" ? item.stream_id : item.series_id, item));
+    homeItems = [...unique.values()];
+    document.getElementById("home-grid-title").innerHTML =
+        `<span class="text-[#ff5e00] mr-1">🔥</span> ${platform.name}`;
+    startHeroCarousel(homeItems.slice(0, 5));
+    renderPosterGrid(homeItems.slice(0, 60), "home-grid", homeType);
 }
 async function loadHomeItems(catId) {
     const items = await callApi({ action: homeType === "vod" ? "get_vod_streams" : "get_series", category_id: catId });
@@ -200,9 +293,13 @@ function startMoviePlayer(directUrl, proxyUrl, useProxy = false) {
     };
 }
 async function initLive() {
-    const cats = await callApi({ action: 'get_live_categories' });
+    if (!tabCache.liveCategories) {
+        tabCache.liveCategories = await callApi({ action: 'get_live_categories' });
+    }
+    const cats = tabCache.liveCategories;
     const ul = document.getElementById('live-cats'); ul.innerHTML = '';
     if (!Array.isArray(cats)) return;
+    tabCache.liveInitialized = true;
     cats.forEach((c, idx) => {
         const li = document.createElement('li'); li.textContent = c.category_name;
         li.className = 'px-3 py-3 cursor-pointer hover:bg-zinc-800 truncate font-semibold text-zinc-300';
@@ -211,7 +308,11 @@ async function initLive() {
     });
 }
 async function loadLiveChannels(catId) {
-    const list = await callApi({ action: 'get_live_streams', category_id: catId });
+    let list = tabCache.liveItemsByCategory.get(catId);
+    if (!list) {
+        list = await callApi({ action: 'get_live_streams', category_id: catId });
+        tabCache.liveItemsByCategory.set(catId, Array.isArray(list) ? list : []);
+    }
     liveChannels = Array.isArray(list) ? list : []; renderLiveChannels(liveChannels);
 }
 function renderLiveChannels(list) {
@@ -325,6 +426,7 @@ async function initPartidos() {
         const channels = channelGroups.flat();
         if (!channels.length) {
             sportsMatches = [];
+            tabCache.sportsInitialized = true;
             renderSportsView();
             return;
         }
@@ -345,6 +447,7 @@ async function initPartidos() {
         }
         scheduleReminderNotifications();
         buildDaysBar();
+        tabCache.sportsInitialized = true;
         renderSportsView();
     } catch (error) {
         box.innerHTML = `<div class="text-center text-zinc-400 text-xs py-8"><p>${escapeHtml(error.message || "No se pudo cargar la programación")}</p><button onclick="initPartidos()" class="mt-3 rounded-lg bg-[#ff5e00] px-4 py-2 font-bold text-white">Reintentar</button></div>`;
@@ -513,9 +616,17 @@ function renderSportsView() {
 }
 async function initDramabox() {
     const cats = await callApi({ action: 'get_series_categories' });
-    if (!Array.isArray(cats) || !cats[0]) return;
-    const items = await callApi({ action: 'get_series', category_id: cats[0].category_id });
-    dramaItems = Array.isArray(items) ? items : []; renderPosterGrid(dramaItems.slice(0, 60), 'drama-grid', 'series');
+    if (!Array.isArray(cats)) return;
+    const dramaCats = cats.filter(c => normalizePlatformText(c.category_name).match(/drama|novela|short/));
+    const sourceCats = dramaCats.length ? dramaCats : cats.slice(0, 1);
+    const combined = new Map();
+    for (const cat of sourceCats) {
+        const items = await callApi({ action: 'get_series', category_id: cat.category_id });
+        if (Array.isArray(items)) items.forEach(item => combined.set(item.series_id, item));
+    }
+    dramaItems = [...combined.values()];
+    tabCache.dramaInitialized = true;
+    renderPosterGrid(dramaItems.slice(0, 60), 'drama-grid', 'series');
 }
 document.getElementById('drama-search').oninput = (e) => renderPosterGrid(dramaItems.filter(i => (i.name || '').toLowerCase().includes(e.target.value.toLowerCase())).slice(0, 60), 'drama-grid', 'series');
 async function openSeries(s) {
