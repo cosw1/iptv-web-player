@@ -374,23 +374,104 @@ async function openSeries(s) {
     const b = document.getElementById("modal-body"); b.innerHTML = "Cargando episodios...";
     document.getElementById("media-modal").classList.remove("hidden");
     const data = await callApi({ action: "get_series_info", series_id: s.series_id });
-    let html = `<div id="series-player-box"></div>`;
+    const seasons = [];
+    const bySeason = {};
     for (const sea in (data.episodes || {})) {
-        html += `<h4 class="font-bold text-[#ff5e00] my-2 text-xs">Temporada ${sea}</h4><div class="grid grid-cols-3 sm:grid-cols-5 gap-2">`;
-        data.episodes[sea].forEach(ep => {
+        seasons.push(sea);
+        bySeason[sea] = data.episodes[sea].map(ep => {
             const ext = ep.container_extension || "mp4";
             const u = `${session.dns}/series/${session.username}/${session.password}/${ep.id}.${ext}`;
             const p = `stream.php?s=${session.server}&t=series&u=${encodeURIComponent(session.username)}&p=${encodeURIComponent(session.password)}&id=${ep.id}&ext=${ext}`;
             const vlc = `intent://${u.replace(/^https?:\/\//, "")}#Intent;scheme=http;package=org.videolan.vlc;end`;
-            html += `<button onclick="playSeriesEp('${u}','${p}','${vlc}','Ep. ${ep.episode_num}')" class="bg-zinc-800 hover:bg-[#ff5e00] p-2 rounded-lg text-xs font-bold">Ep. ${ep.episode_num}</button>`;
+            return { num: String(ep.episode_num || ""), title: ep.title || `Episodio ${ep.episode_num}`, u, p, vlc };
         });
-        html += `</div>`;
     }
+    window.seriesEpisodeState = { seasons, bySeason, season: seasons[0] || "", active: null };
+    let html = `<div id="series-player-box" class="mb-3"></div><div id="series-season-pills" class="flex gap-2 overflow-x-auto no-scrollbar mb-3"></div><div id="series-episode-list" class="space-y-2"></div>`;
     b.innerHTML = html;
+    renderSeriesSeason(window.seriesEpisodeState.season);
 }
-function playSeriesEp(u, p, vlc, label) {
+function renderSeriesSeason(season) {
+    const state = window.seriesEpisodeState;
+    state.season = season;
+    const pills = document.getElementById("series-season-pills");
+    pills.innerHTML = state.seasons.map(sea => `<button onclick="renderSeriesSeason('${sea}')" class="shrink-0 px-4 py-1.5 rounded-full text-xs font-black ${sea === season ? 'bg-[#ff5e00] text-white' : 'bg-zinc-800 text-zinc-300'}">T${sea}</button>`).join("");
+    const list = document.getElementById("series-episode-list");
+    list.innerHTML = (state.bySeason[season] || []).map((ep, idx) => {
+        const active = state.active === ep.u;
+        return `<div class="flex items-center gap-2 rounded-xl border ${active ? 'border-[#ff5e00] bg-[#ff5e00]/15' : 'border-zinc-800 bg-[#121212]'} p-2">
+            <button onclick="playSeriesEp('${ep.u}','${ep.p}','${ep.vlc}','Ep. ${ep.num}','${season}',${idx})" class="min-w-0 flex-1 flex items-center gap-2 text-left">
+                ${active ? '<i class="fa-solid fa-volume-high text-[#ff5e00] shrink-0"></i>' : '<i class="fa-solid fa-circle-play text-zinc-500 shrink-0"></i>'}
+                <span class="min-w-0"><b class="block text-xs ${active ? 'text-[#ff5e00]' : 'text-white'}">Ep. ${ep.num}</b><span class="block truncate text-[11px] text-zinc-400">${ep.title}</span></span>
+            </button>
+            <a href="${ep.u}" download class="w-9 h-9 shrink-0 rounded-full border border-zinc-700 text-zinc-300 flex items-center justify-center hover:text-[#ff5e00]" aria-label="Descargar episodio"><i class="fa-solid fa-download text-xs"></i></a>
+        </div>`;
+    }).join("");
+}
+function playSeriesEp(u, p, vlc, label, season, index) {
+    const state = window.seriesEpisodeState;
+    state.active = u;
+    renderSeriesSeason(season);
     const box = document.getElementById("series-player-box");
-    box.innerHTML = `<div class="flex justify-between items-center mb-1.5 text-xs"><span class="text-[#ff5e00] font-bold">${label}</span><a href="${vlc}" class="text-zinc-300 underline">Abrir en VLC</a></div><video controls autoplay playsinline class="w-full rounded-xl bg-black mb-3" src="${u}" onerror="this.onerror=null;this.src='${p}'"></video>`;
+    box.innerHTML = `<div class="relative w-full aspect-video rounded-xl overflow-hidden bg-black">
+        <video id="series-video" controls autoplay playsinline class="w-full h-full object-contain" src="${u}" onerror="this.onerror=null;this.src='${p}'"></video>
+        <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 to-transparent px-3 pb-2 pt-8 pointer-events-none">
+          <input id="series-progress" type="range" min="0" max="100" value="0" class="w-full accent-[#ff5e00] pointer-events-auto">
+          <div class="flex items-center justify-between mt-1 text-[11px] font-bold pointer-events-auto">
+            <span id="series-time" class="text-white">00:00 / 00:00</span>
+            <div class="flex items-center gap-2">
+              <button id="series-next" class="text-white bg-[#ff5e00] rounded-full px-3 py-1">Siguiente episodio &gt;|</button>
+              <button onclick="toggleSeriesFullscreen()" class="w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center"><i class="fa-solid fa-expand"></i></button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    const video = document.getElementById("series-video");
+    const progress = document.getElementById("series-progress");
+    const time = document.getElementById("series-time");
+    const formatTime = s => `${Math.floor(s / 60).toString().padStart(2,"0")}:${Math.floor(s % 60).toString().padStart(2,"0")}`;
+    video.addEventListener("timeupdate", () => {
+        const d = Number.isFinite(video.duration) ? video.duration : 0;
+        progress.value = d ? (video.currentTime / d * 100) : 0;
+        time.textContent = `${formatTime(video.currentTime)} / ${formatTime(d)}`;
+    });
+    progress.oninput = () => { if (Number.isFinite(video.duration)) video.currentTime = video.duration * progress.value / 100; };
+    document.getElementById("series-next").onclick = () => playNextSeriesEpisode(season, index);
 }
-function closeMediaModal() { document.getElementById('modal-body').innerHTML = ''; document.getElementById('media-modal').classList.add('hidden'); }
+function playNextSeriesEpisode(season, index) {
+    const eps = window.seriesEpisodeState.bySeason[season] || [];
+    const next = eps[index + 1];
+    if (next) playSeriesEp(next.u, next.p, next.vlc, `Ep. ${next.num}`, season, index + 1);
+    else {
+        const seasonIndex = window.seriesEpisodeState.seasons.indexOf(season);
+        const nextSeason = window.seriesEpisodeState.seasons[seasonIndex + 1];
+        const first = nextSeason ? window.seriesEpisodeState.bySeason[nextSeason]?.[0] : null;
+        if (first) playSeriesEp(first.u, first.p, first.vlc, `Ep. ${first.num}`, nextSeason, 0);
+    }
+}
+function toggleSeriesFullscreen() {
+    const box = document.getElementById("series-player-box").firstElementChild;
+    if (!document.fullscreenElement) {
+        (box.requestFullscreen || box.webkitRequestFullscreen)?.call(box);
+        document.getElementById("app-screen").classList.add("hidden");
+        document.querySelector("nav.fixed.bottom-0")?.classList.add("hidden");
+    } else {
+        document.exitFullscreen();
+        document.getElementById("app-screen").classList.remove("hidden");
+        document.querySelector("nav.fixed.bottom-0")?.classList.remove("hidden");
+    }
+}
+function closeMediaModal() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    document.getElementById('modal-body').innerHTML = '';
+    document.getElementById('media-modal').classList.add('hidden');
+    document.getElementById("app-screen").classList.remove("hidden");
+    document.querySelector("nav.fixed.bottom-0")?.classList.remove("hidden");
+}
+document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) {
+        document.getElementById("app-screen").classList.remove("hidden");
+        document.querySelector("nav.fixed.bottom-0")?.classList.remove("hidden");
+    }
+});
 function refreshCache() { switchHomeSub('vod'); alert('Catálogo actualizado'); }

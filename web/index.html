@@ -11,6 +11,9 @@
 body{background:#0b0b0b;color:#fff;font-family:system-ui,-apple-system,sans-serif}
 .no-scrollbar::-webkit-scrollbar{display:none}
 .tab-active{color:#ff5e00}
+nav.fixed.bottom-0{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+nav.fixed.bottom-0>button{min-width:0;padding-left:.25rem;padding-right:.25rem}
+nav.fixed.bottom-0>button>span{display:block;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:8.5px;line-height:1}
 </style>
 </head>
 <body class="min-h-screen flex flex-col select-none">
