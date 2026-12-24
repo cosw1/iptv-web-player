@@ -39,6 +39,8 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,7 +55,51 @@ val CardDark = Color(0xFF141414)
 
 data class ServerOption(val name: String, val url: String)
 data class CategoryItem(val id: String, val name: String)
-data class StreamItem(val id: String, val name: String, val icon: String, val ext: String = "mp4")
+data class StreamItem(
+    val id: String,
+    val name: String,
+    val icon: String,
+    val ext: String = "mp4",
+    val categoryId: String = "",
+    val isSeries: Boolean = false,
+)
+
+class SessionApiCache {
+    private val responses = mutableMapOf<String, String>()
+    private val locks = mutableMapOf<String, Mutex>()
+
+    suspend fun fetch(url: String): String {
+        val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
+        return lock.withLock {
+            synchronized(responses) { responses[url] } ?: fetchText(url).also { response ->
+                synchronized(responses) { responses[url] = response }
+            }
+        }
+    }
+
+    fun clear() {
+        synchronized(responses) { responses.clear() }
+        synchronized(locks) { locks.clear() }
+    }
+}
+
+private val dramaKeywords = listOf("dramabox", "drama", "novela corta", "novelas cortas")
+
+fun String.matchesDramaContent(): Boolean =
+    dramaKeywords.any { contains(it, ignoreCase = true) }
+
+fun parseStreams(array: JSONArray, isSeries: Boolean): List<StreamItem> =
+    (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        StreamItem(
+            id = item.optString("stream_id", item.optString("series_id")),
+            name = item.optString("name"),
+            icon = item.optString("stream_icon", item.optString("cover", "")),
+            ext = item.optString("container_extension", "mp4"),
+            categoryId = item.optString("category_id"),
+            isSeries = isSeries,
+        )
+    }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,6 +144,7 @@ fun MastvMobileApp() {
     var currentTab by remember { mutableIntStateOf(0) }
     var m3uMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fullscreenVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val apiCache = remember { SessionApiCache() }
 
     val exoPlayer = remember {
         val ds = DefaultHttpDataSource.Factory().setUserAgent("IPTVSmartersPlayer/1.0").setAllowCrossProtocolRedirects(true)
@@ -210,18 +257,18 @@ fun MastvMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(BgDark)) {
             when (currentTab) {
-                0 -> FastVodHomeScreen(selectedServer.url, username, password, false, exoPlayer)
-                1 -> LiveTvScreen(selectedServer.url, username, password, m3uMap, exoPlayer) { playUrl(it) }
-                2 -> SportsScreen(selectedServer.url, username, password, m3uMap) { currentTab = 1; playUrl(it) }
-                3 -> FastVodHomeScreen(selectedServer.url, username, password, true, exoPlayer)
-                4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); loggedIn = false }
+                0 -> FastVodHomeScreen(selectedServer.url, username, password, false, exoPlayer, apiCache)
+                1 -> LiveTvScreen(selectedServer.url, username, password, m3uMap, exoPlayer, apiCache) { playUrl(it) }
+                2 -> SportsScreen(selectedServer.url, username, password, m3uMap, apiCache) { currentTab = 1; playUrl(it) }
+                3 -> FastVodHomeScreen(selectedServer.url, username, password, true, exoPlayer, apiCache)
+                4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); apiCache.clear(); loggedIn = false }
             }
         }
     }
 }
 
 @Composable
-fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, String>, player: ExoPlayer, onPlay: (String) -> Unit) {
+fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, String>, player: ExoPlayer, apiCache: SessionApiCache, onPlay: (String) -> Unit) {
     var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
     var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
     var channels by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
@@ -230,7 +277,7 @@ fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, St
 
     LaunchedEffect(Unit) {
         try {
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
             cats = (0 until arr.length()).map { CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name")) }
             activeCat = cats.firstOrNull()
         } catch (_: Exception) {}
@@ -239,7 +286,7 @@ fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, St
     LaunchedEffect(activeCat) {
         val c = activeCat ?: return@LaunchedEffect
         try {
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=${c.id}"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=${c.id}"))
             channels = (0 until arr.length()).map { StreamItem(arr.getJSONObject(it).getString("stream_id"), arr.getJSONObject(it).getString("name"), arr.getJSONObject(it).optString("stream_icon", "")) }
             if (activeCh == null && channels.isNotEmpty()) {
                 val f = channels.first(); activeCh = f
@@ -283,7 +330,7 @@ fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, St
 }
 
 @Composable
-fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean, onPlayVod: (String, String) -> Unit) {
+fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean, onPlayVod: (String, String) -> Unit, apiCache: SessionApiCache) {
     var isSeries by remember { mutableStateOf(isDramaOnly) }
     var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
     var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
@@ -293,7 +340,7 @@ fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean,
     LaunchedEffect(isSeries) {
         try {
             val act = if (isSeries) "get_series_categories" else "get_vod_categories"
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=$act"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act"))
             cats = (0 until arr.length()).map { CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name")) }
             activeCat = if (isDramaOnly) cats.firstOrNull { it.name.contains("drama", true) || it.name.contains("novela", true) } ?: cats.firstOrNull() else cats.firstOrNull()
         } catch (_: Exception) {}
@@ -302,8 +349,8 @@ fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean,
         val c = activeCat ?: return@LaunchedEffect
         try {
             val act = if (isSeries) "get_series" else "get_vod_streams"
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}"))
-            items = (0 until arr.length()).map { val o = arr.getJSONObject(it); StreamItem(o.optString("stream_id", o.optString("series_id")), o.getString("name"), o.optString("stream_icon", o.optString("cover", "")), o.optString("container_extension", "mp4")) }
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}"))
+            items = parseStreams(arr, isSeries)
         } catch (_: Exception) {}
     }
 
@@ -333,14 +380,14 @@ fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean,
 }
 
 @Composable
-fun SportsScreen(dns: String, user: String, pass: String, m3uMap: Map<String, String>, onSelectMatch: (String) -> Unit) {
+fun SportsScreen(dns: String, user: String, pass: String, m3uMap: Map<String, String>, apiCache: SessionApiCache, onSelectMatch: (String) -> Unit) {
     var matches by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
     LaunchedEffect(Unit) {
         try {
-            val cats = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
+            val cats = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
             var sid = cats.getJSONObject(0).getString("category_id")
             for (i in 0 until cats.length()) { val n = cats.getJSONObject(i).getString("category_name"); if (n.contains("deport", true) || n.contains("evento", true) || n.contains("sport", true)) { sid = cats.getJSONObject(i).getString("category_id"); break } }
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=$sid"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=$sid"))
             matches = (0 until arr.length()).map { StreamItem(arr.getJSONObject(it).getString("stream_id"), arr.getJSONObject(it).getString("name"), "") }
         } catch (_: Exception) {}
     }
