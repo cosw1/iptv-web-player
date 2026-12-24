@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,12 +34,21 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-fun FastVodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean, player: ExoPlayer) {
+fun FastVodHomeScreen(
+    dns: String,
+    user: String,
+    pass: String,
+    isDramaOnly: Boolean,
+    player: ExoPlayer,
+    apiCache: SessionApiCache,
+) {
     var isSeries by remember { mutableStateOf(isDramaOnly) }
     var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
     var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
@@ -47,25 +57,59 @@ fun FastVodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Bool
     var selectedItem by remember { mutableStateOf<StreamItem?>(null) }
     var heroIdx by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(isSeries) {
+    LaunchedEffect(isDramaOnly, isSeries, dns, user, pass) {
         try {
-            val act = if (isSeries) "get_series_categories" else "get_vod_categories"
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=$act"))
-            cats = (0 until arr.length()).map { CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name")) }
-            activeCat = if (isDramaOnly) cats.firstOrNull { it.name.contains("drama", true) || it.name.contains("novela", true) } ?: cats.firstOrNull() else cats.firstOrNull()
+            if (isDramaOnly) {
+                coroutineScope {
+                    val seriesCategoriesRequest = async {
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series_categories")
+                    }
+                    val vodCategoriesRequest = async {
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_categories")
+                    }
+                    val seriesRequest = async {
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series")
+                    }
+                    val vodRequest = async {
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_streams")
+                    }
+                    fun parseCategories(json: String) = JSONArray(json).let { array ->
+                        (0 until array.length()).map { index ->
+                            val category = array.getJSONObject(index)
+                            CategoryItem(category.getString("category_id"), category.getString("category_name"))
+                        }
+                    }
+                    val seriesCategories = parseCategories(seriesCategoriesRequest.await())
+                    val vodCategories = parseCategories(vodCategoriesRequest.await())
+                    val dramaCategories = (seriesCategories + vodCategories).filter { it.name.matchesDramaContent() }
+                    val matchingCategoryIds = dramaCategories.mapTo(mutableSetOf()) { it.id }
+                    val seriesItems = parseStreams(JSONArray(seriesRequest.await()), isSeries = true)
+                    val vodItems = parseStreams(JSONArray(vodRequest.await()), isSeries = false)
+                    cats = dramaCategories
+                    activeCat = null
+                    items = (seriesItems + vodItems).filter {
+                        it.categoryId in matchingCategoryIds || it.name.matchesDramaContent()
+                    }
+                }
+            } else {
+                val act = if (isSeries) "get_series_categories" else "get_vod_categories"
+                val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act"))
+                cats = (0 until arr.length()).map {
+                    CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name"))
+                }
+                activeCat = cats.firstOrNull()
+            }
         } catch (_: Exception) {}
     }
 
-    LaunchedEffect(activeCat, isSeries) {
+    LaunchedEffect(activeCat, isSeries, isDramaOnly, dns, user, pass) {
+        if (isDramaOnly) return@LaunchedEffect
         val c = activeCat ?: return@LaunchedEffect
         try {
             val act = if (isSeries) "get_series" else "get_vod_streams"
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}"))
             val maxItems = minOf(arr.length(), 80)
-            items = (0 until maxItems).map {
-                val o = arr.getJSONObject(it)
-                StreamItem(o.optString("stream_id", o.optString("series_id")), o.getString("name"), o.optString("stream_icon", o.optString("cover", "")), o.optString("container_extension", "mp4"))
-            }
+            items = parseStreams(arr, isSeries).take(maxItems)
             heroIdx = 0
         } catch (_: Exception) {}
     }
@@ -78,9 +122,58 @@ fun FastVodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Bool
     }
 
     if (selectedItem != null) {
-        FastMovieDetailScreen(dns, user, pass, selectedItem!!, isSeries, player) {
+        FastMovieDetailScreen(dns, user, pass, selectedItem!!, selectedItem!!.isSeries, player, apiCache, autoPlayOnOpen = isDramaOnly) {
             player.stop()
             selectedItem = null
+        }
+        return
+    }
+
+    if (isDramaOnly) {
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("DRAMABOX", color = OrangeMain, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                Spacer(Modifier.width(10.dp))
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Buscar dramas...", fontSize = 12.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(54.dp),
+                )
+            }
+            val filtered = items.filter { it.name.contains(search, ignoreCase = true) }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+            ) {
+                items(filtered, key = { "${it.isSeries}:${it.id}" }) { item ->
+                    Column(
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(CardDark)
+                            .clickable { selectedItem = item },
+                    ) {
+                        AsyncImage(
+                            model = item.icon,
+                            contentDescription = item.name,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(10.dp)).background(Color.DarkGray),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Text(
+                            item.name,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(6.dp),
+                        )
+                    }
+                }
+            }
         }
         return
     }
@@ -167,7 +260,17 @@ fun FastVodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Bool
 }
 
 @Composable
-fun FastMovieDetailScreen(dns: String, user: String, pass: String, item: StreamItem, isSeries: Boolean, player: ExoPlayer, onBack: () -> Unit) {
+fun FastMovieDetailScreen(
+    dns: String,
+    user: String,
+    pass: String,
+    item: StreamItem,
+    isSeries: Boolean,
+    player: ExoPlayer,
+    apiCache: SessionApiCache,
+    autoPlayOnOpen: Boolean = false,
+    onBack: () -> Unit,
+) {
     val ctx = LocalContext.current
     var isPlaying by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
@@ -191,13 +294,19 @@ fun FastMovieDetailScreen(dns: String, user: String, pass: String, item: StreamI
     }
 
     LaunchedEffect(item) {
+        if (autoPlayOnOpen && !isSeries) {
+            isPlaying = true
+            player.setMediaItem(MediaItem.fromUri(activeUrl))
+            player.prepare()
+            player.play()
+        }
         try {
             if (!isSeries) {
-                val res = JSONObject(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=${item.id}"))
+                val res = JSONObject(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=${item.id}"))
                 val info = res.optJSONObject("info")
                 if (info != null) { rating = info.optString("rating", "4.0").ifBlank { "4.0" }; plot = info.optString("plot", "") }
             } else {
-                val res = JSONObject(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=${item.id}"))
+                val res = JSONObject(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=${item.id}"))
                 val epsObj = res.optJSONObject("episodes")
                 val list = mutableListOf<Pair<String, String>>()
                 epsObj?.keys()?.forEach { season ->
@@ -212,6 +321,12 @@ fun FastMovieDetailScreen(dns: String, user: String, pass: String, item: StreamI
                     activeUrl = list.first().second
                     activeEpisodeLabel = list.first().first
                     selectedSeason = list.first().first.substringBefore(" •")
+                    if (autoPlayOnOpen) {
+                        isPlaying = true
+                        player.setMediaItem(MediaItem.fromUri(list.first().second))
+                        player.prepare()
+                        player.play()
+                    }
                 }
             }
         } catch (_: Exception) {}
