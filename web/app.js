@@ -231,45 +231,124 @@ function playLive(ch) {
     else { v.src = url; v.play(); }
 }
 let sportsMatches = [], sportsSub = "horario", selectedDayOffset = 0;
+const reminderStorageKey = "iptv_sports_reminders";
+const reminderTimers = new Map();
+
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+}
+
+function decodeEpgText(value) {
+    if (typeof value !== "string") return "";
+    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value) || value.length < 8) return value;
+    try {
+        const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0));
+        const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+        return decoded && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(decoded) ? decoded : value;
+    } catch {
+        return value;
+    }
+}
+
+function epgTimestamp(value, fallback) {
+    if (value == null || value === "") return fallback;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 0) return numeric < 1e12 ? numeric * 1000 : numeric;
+    const parsed = Date.parse(typeof value === "string" ? value.replace(" ", "T") : value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function sportEventId(streamId, start, title) {
+    return `${streamId}:${start}:${title}`;
+}
+
+function parseSportEvents(channel, listings) {
+    if (!Array.isArray(listings)) return [];
+    return listings.map(program => {
+        const title = decodeEpgText(program.title || program.name).trim();
+        const start = epgTimestamp(program.start_timestamp ?? program.start, NaN);
+        if (!title || !Number.isFinite(start)) return null;
+        const end = epgTimestamp(program.stop_timestamp ?? program.end, NaN);
+        return {
+            id: sportEventId(channel.stream_id, start, title),
+            ch: channel,
+            title,
+            league: channel._cat || "Deportes",
+            start,
+            end,
+            logo: channel.stream_icon || ""
+        };
+    }).filter(Boolean);
+}
+
+async function fetchChannelEpg(channel) {
+    let response;
+    try {
+        response = await callApi({ action: "get_simple_data_table", stream_id: channel.stream_id });
+    } catch {
+        response = null;
+    }
+    const primaryListings = response?.epg_listings || response?.epg_listings_data;
+    if (Array.isArray(primaryListings) && primaryListings.length) return primaryListings;
+
+    const fallback = await callApi({ action: "get_short_epg", stream_id: channel.stream_id, limit: "20" });
+    if (fallback?.error) throw new Error(fallback.error);
+    return fallback?.epg_listings || [];
+}
+
+async function mapWithConcurrency(items, concurrency, callback) {
+    const results = new Array(items.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+        while (next < items.length) {
+            const index = next++;
+            results[index] = await callback(items[index]);
+        }
+    }));
+    return results;
+}
 
 async function initPartidos() {
     const box = document.getElementById("sports-channels");
-    box.innerHTML = "<p class=\"text-center text-zinc-500 text-xs py-8\">Cargando cartelera deportiva...</p>";
-    const cats = await callApi({ action: "get_live_categories" });
-    if (!Array.isArray(cats)) return;
-    const sportCats = cats.filter(c => /evento|deport|sport|futbol|espn|fox|liga|nba|nfl/i.test(c.category_name));
-    const targetCats = sportCats.length ? sportCats.slice(0, 3) : [cats[0]];
-    let all = [];
-    for (const c of targetCats) {
-        const list = await callApi({ action: "get_live_streams", category_id: c.category_id });
-        if (Array.isArray(list)) all = all.concat(list.map(ch => ({ ...ch, _cat: c.category_name })));
-    }
-    sportsMatches = all.map(ch => parseSportChannel(ch));
-    buildDaysBar();
-    renderSportsView();
-}
+    box.innerHTML = "<p class=\"text-center text-zinc-500 text-xs py-8\">Cargando horarios deportivos del servidor...</p>";
+    try {
+        const cats = await callApi({ action: "get_live_categories" });
+        if (!Array.isArray(cats)) throw new Error(cats?.error || "No se pudieron cargar las categorías deportivas");
+        const sportCats = cats.filter(c => /evento|deport|sport|futbol|football|soccer|espn|fox|liga|nba|nfl|uefa|bein/i.test(c.category_name || ""));
+        const channelGroups = await Promise.all(sportCats.map(async category => {
+            const list = await callApi({ action: "get_live_streams", category_id: category.category_id });
+            if (!Array.isArray(list)) throw new Error(list?.error || `No se pudieron cargar los canales de ${category.category_name}`);
+            return list.map(channel => ({ ...channel, _cat: category.category_name }));
+        }));
+        const channels = channelGroups.flat();
+        if (!channels.length) {
+            sportsMatches = [];
+            renderSportsView();
+            return;
+        }
 
-function parseSportChannel(ch) {
-    const raw = ch.name || "";
-    const timeMatch = raw.match(/(\d{1,2}:\d{2})/);
-    const time = timeMatch ? timeMatch[1] : "21:00";
-    let clean = raw.replace(/^\d+\s*[-:|]?\s*/, "").replace(/\d{1,2}:\d{2}/, "").trim();
-    let league = ch._cat.replace(/eventos\s*/i, "").trim() || "Deportes";
-    const leagueMatch = clean.match(/\(([^)]+)\)|\[([^\]]+)\]/);
-    if (leagueMatch) {
-        league = leagueMatch[1] || leagueMatch[2];
-        clean = clean.replace(leagueMatch[0], "").trim();
+        let failedLookups = 0;
+        const schedules = await mapWithConcurrency(channels, 6, async channel => {
+            try {
+                const listings = await fetchChannelEpg(channel);
+                return parseSportEvents(channel, listings);
+            } catch {
+                failedLookups++;
+                return [];
+            }
+        });
+        sportsMatches = schedules.flat().sort((a, b) => a.start - b.start);
+        if (!sportsMatches.length && failedLookups === channels.length) {
+            throw new Error("El servidor no pudo proporcionar la guía de programación deportiva");
+        }
+        scheduleReminderNotifications();
+        buildDaysBar();
+        renderSportsView();
+    } catch (error) {
+        box.innerHTML = `<div class="text-center text-zinc-400 text-xs py-8"><p>${escapeHtml(error.message || "No se pudo cargar la programación")}</p><button onclick="initPartidos()" class="mt-3 rounded-lg bg-[#ff5e00] px-4 py-2 font-bold text-white">Reintentar</button></div>`;
     }
-    const vsParts = clean.split(/\s+(?:vs\.?|v\.?|contra|-)\s+/i);
-    const isFinished = /finalizado|terminado|end/i.test(raw);
-    return {
-        ch,
-        time,
-        league,
-        isLive: !isFinished,
-        teamA: vsParts[0] || clean,
-        teamB: vsParts[1] || ""
-    };
 }
 
 function switchSportsSub(sub) {
@@ -288,35 +367,107 @@ function buildDaysBar() {
     const daysNames = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
     bar.innerHTML = "";
     for (let i = 0; i < 7; i++) {
-        const d = new Date(Date.now() + i * 86400000);
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        d.setDate(d.getDate() + i);
         const label = i === 0 ? "Hoy" : (i === 1 ? "Mañana" : daysNames[d.getDay()]);
         const dateStr = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
         const btn = document.createElement("button");
-        btn.className = `px-3.5 py-2 rounded-xl border text-center shrink-0 transition ${i === selectedDayOffset ? "bg-[#1f140d] border-[#ff5e00] text-[#ff5e00]" : "bg-[#141414] border-zinc-800 text-zinc-400"}`;
+        btn.className = `px-3.5 py-2 rounded-xl border text-center shrink-0 transition ${i === selectedDayOffset ? "bg-[#ff5e00] border-[#ff5e00] text-white shadow-lg shadow-orange-950/40" : "bg-[#141414] border-zinc-800 text-zinc-400"}`;
         btn.innerHTML = `<span class="block text-xs font-extrabold">${label}</span><span class="block text-[10px] opacity-80">${dateStr}</span>`;
         btn.onclick = () => { selectedDayOffset = i; buildDaysBar(); renderSportsView(); };
         bar.appendChild(btn);
     }
 }
 
-function matchRowHtml(m) {
-    const badge = m.isLive
+function readSportReminders() {
+    return JSON.parse(localStorage.getItem(reminderStorageKey) || "[]");
+}
+
+function scheduleReminderNotifications() {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const reminders = new Set(readSportReminders());
+    sportsMatches.forEach(event => {
+        if (!reminders.has(event.id) || event.start <= Date.now() || reminderTimers.has(event.id)) return;
+        const delay = event.start - Date.now();
+        if (delay > 2147483647) return;
+        const timer = setTimeout(() => {
+            if (Notification.permission === "granted") {
+                new Notification(event.title, { body: `El evento comienza ahora en ${event.ch.name}` });
+            }
+            reminderTimers.delete(event.id);
+        }, delay);
+        reminderTimers.set(event.id, timer);
+    });
+}
+
+async function toggleSportReminder(index, button) {
+    const event = sportsMatches[index];
+    if (!event) return;
+    const eventId = event.id;
+    const reminders = new Set(readSportReminders());
+    if (reminders.has(eventId)) {
+        reminders.delete(eventId);
+        const timer = reminderTimers.get(eventId);
+        if (timer) clearTimeout(timer);
+        reminderTimers.delete(eventId);
+    } else {
+        reminders.add(eventId);
+        if ("Notification" in window && Notification.permission === "default") {
+            await Notification.requestPermission();
+        }
+    }
+    localStorage.setItem(reminderStorageKey, JSON.stringify([...reminders]));
+    button.classList.toggle("text-[#ff5e00]", reminders.has(eventId));
+    button.classList.toggle("text-zinc-500", !reminders.has(eventId));
+    button.setAttribute("aria-pressed", String(reminders.has(eventId)));
+    button.title = reminders.has(eventId) ? "Desactivar recordatorio" : "Activar recordatorio";
+    scheduleReminderNotifications();
+}
+
+function eventDateKey(timestamp) {
+    const date = new Date(timestamp);
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function selectedSportsDateKey() {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() + selectedDayOffset);
+    return eventDateKey(date.getTime());
+}
+
+function matchRowHtml(event, reminders) {
+    const reminded = reminders.has(event.id);
+    const now = Date.now();
+    const isLive = Number.isFinite(event.end) && event.start <= now && event.end > now;
+    const isFinished = Number.isFinite(event.end) && event.end <= now;
+    const badge = isLive
         ? `<span class="bg-emerald-950 text-emerald-400 border border-emerald-800/60 text-[9px] font-black px-1.5 py-0.5 rounded uppercase">EN VIVO</span>`
-        : `<span class="text-zinc-500 text-[10px] font-bold">Finalizado</span>`;
-    const center = m.teamB
-        ? `<div class="flex items-center justify-center gap-1.5 text-xs font-bold text-white"><span class="truncate max-w-[105px]">${m.teamA}</span><span class="w-4 h-4 rounded-full bg-zinc-800 text-[9px] flex items-center justify-center shrink-0">⚽</span><span class="text-zinc-500 text-[10px]">vs</span><span class="w-4 h-4 rounded-full bg-zinc-800 text-[9px] flex items-center justify-center shrink-0">⚽</span><span class="truncate max-w-[105px]">${m.teamB}</span></div>`
-        : `<div class="text-xs font-extrabold text-white truncate">${m.teamA}</div>`;
+        : isFinished
+            ? `<span class="text-zinc-500 text-[10px] font-bold">Finalizado</span>`
+            : `<span class="text-[#ff5e00] text-[10px] font-bold">Programado</span>`;
+    const time = new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(event.start);
+    const matchup = event.title.split(/\s+(?:vs\.?|v\.?|contra|[-–—])\s+/i);
+    const logo = event.logo
+        ? `<img src="${escapeHtml(event.logo)}" alt="" onerror="this.style.display='none'" class="w-7 h-7 object-contain rounded shrink-0">`
+        : "";
+    const eventIndex = sportsMatches.indexOf(event);
+    const center = matchup.length > 1
+        ? `<div class="flex items-center justify-center gap-1.5 text-xs font-bold text-white min-w-0">${logo}<span class="truncate">${escapeHtml(matchup[0])}</span><span class="text-zinc-500 text-[10px] shrink-0">vs</span><span class="truncate">${escapeHtml(matchup.slice(1).join(" vs "))}</span></div>`
+        : `<div class="flex items-center justify-center gap-2 text-xs font-extrabold text-white min-w-0">${logo}<span class="truncate">${escapeHtml(event.title)}</span></div>`;
     return `
-      <div onclick="openSportMatch(${m.ch.stream_id})" class="py-3 px-1 flex items-center justify-between gap-2 cursor-pointer hover:bg-zinc-900/60 transition">
+      <div class="py-3 px-1 flex items-center justify-between gap-2 hover:bg-zinc-900/60 transition">
         <div class="w-16 text-center shrink-0">
           ${badge}
-          <span class="block text-xs font-bold text-zinc-300 mt-1">${m.time}</span>
+          <span class="block text-xs font-bold text-zinc-300 mt-1">${time}</span>
         </div>
         <div class="flex-1 text-center min-w-0">
           ${center}
-          <span class="block text-[10px] text-zinc-500 mt-0.5 truncate">${m.league}</span>
+          <span class="block text-[10px] text-zinc-500 mt-0.5 truncate">${escapeHtml(event.league)} · ${escapeHtml(event.ch.name)}</span>
         </div>
-        <button class="w-7 h-7 rounded-full ${m.isLive ? "bg-[#ff5e00]" : "bg-zinc-800"} text-white flex items-center justify-center shrink-0">
+        <button type="button" onclick="toggleSportReminder(${eventIndex},this)" aria-label="Recordatorio de ${escapeHtml(event.title)}" aria-pressed="${reminded}" title="${reminded ? "Desactivar" : "Activar"} recordatorio" class="w-8 h-8 text-center ${reminded ? "text-[#ff5e00]" : "text-zinc-500"} hover:text-[#ff5e00] shrink-0"><i class="fa-regular fa-bell"></i></button>
+        <button type="button" onclick="openSportMatch(${Number(event.ch.stream_id)})" aria-label="Reproducir ${escapeHtml(event.title)}" class="w-8 h-8 rounded-full bg-[#ff5e00] text-white flex items-center justify-center shrink-0 shadow shadow-orange-950/50">
           <svg class="w-3.5 h-3.5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
         </button>
       </div>`;
@@ -329,37 +480,35 @@ function openSportMatch(streamId) {
 
 function renderSportsView() {
     const box = document.getElementById("sports-channels");
-    if (!sportsMatches.length) { box.innerHTML = "<p class=\"text-center text-zinc-500 text-xs py-8\">Sin eventos disponibles</p>"; return; }
+    if (!sportsMatches.length) { box.innerHTML = "<p class=\"text-center text-zinc-500 text-xs py-8\">El servidor no publica horarios deportivos para los canales disponibles.</p>"; return; }
+    const reminders = new Set(readSportReminders());
     if (sportsSub === "ligas") {
         const groups = {};
         sportsMatches.forEach(m => { (groups[m.league] = groups[m.league] || []).push(m); });
         box.innerHTML = Object.entries(groups).map(([lg, items], idx) => {
-            const liveCount = items.filter(x => x.isLive).length;
             return `
             <div class="py-2 border-none">
-              <div onclick="document.getElementById('lg-body-${idx}').classList.toggle('hidden')" class="bg-[#18110c] border border-[#ff5e00]/60 rounded-2xl px-3.5 py-3 flex items-center justify-between cursor-pointer">
+              <div role="button" tabindex="0" onclick="document.getElementById('lg-body-${idx}').classList.toggle('hidden')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" class="bg-[#18110c] border border-[#ff5e00]/60 rounded-2xl px-3.5 py-3 flex items-center justify-between cursor-pointer">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <span class="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center text-xs shrink-0">⚽</span>
-                  <span class="font-extrabold text-xs text-white truncate">${lg}</span>
+                  <span class="font-extrabold text-xs text-white truncate">${escapeHtml(lg)}</span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  ${liveCount ? `<span class="bg-emerald-950 text-emerald-400 text-[9px] font-black px-2 py-0.5 rounded">${liveCount} EN VIVO</span>` : ""}
-                  <span class="w-5 h-5 rounded-full bg-[#ff5e00]/20 text-[#ff5e00] text-[10px] font-bold flex items-center justify-center">${items.length}</span>
-                  <span class="text-[#ff5e00] text-xs">▲</span>
+                  <span class="text-zinc-400 text-[9px] font-bold">${items.length} EVENTOS</span>
+                  <span class="text-[#ff5e00] text-xs">▼</span>
                 </div>
               </div>
-              <div id="lg-body-${idx}" class="divide-y divide-zinc-900 mt-1">${items.map(matchRowHtml).join("")}</div>
+              <div id="lg-body-${idx}" class="divide-y divide-zinc-900 mt-1">${items.sort((a, b) => a.start - b.start).map(event => matchRowHtml(event, reminders)).join("")}</div>
             </div>`;
         }).join("");
+    } else if (sportsSub === "dias") {
+        const dayKey = selectedSportsDateKey();
+        const events = sportsMatches.filter(event => eventDateKey(event.start) === dayKey);
+        box.innerHTML = events.length
+            ? events.sort((a, b) => a.start - b.start).map(event => matchRowHtml(event, reminders)).join("")
+            : "<p class=\"text-center text-zinc-500 text-xs py-8\">No hay eventos programados para este día.</p>";
     } else {
-        const liveList = sportsMatches.filter(m => m.isLive);
-        const finList = sportsMatches.filter(m => !m.isLive);
-        let html = liveList.map(matchRowHtml).join("");
-        if (finList.length) {
-            html += `<div class="py-2.5 text-center text-[10px] font-extrabold text-zinc-500 uppercase tracking-wider bg-zinc-950/60">🏴 PARTIDOS FINALIZADOS</div>`;
-            html += finList.map(matchRowHtml).join("");
-        }
-        box.innerHTML = html;
+        box.innerHTML = [...sportsMatches].sort((a, b) => a.start - b.start).map(event => matchRowHtml(event, reminders)).join("");
     }
 }
 async function initDramabox() {

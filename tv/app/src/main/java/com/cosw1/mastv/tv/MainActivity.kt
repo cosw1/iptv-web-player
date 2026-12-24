@@ -1,8 +1,13 @@
 package com.cosw1.mastv.tv
 
+import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
@@ -66,7 +71,13 @@ val CardDark = Color(0xFF141414)
 
 data class ServerOption(val name: String, val url: String)
 data class CategoryItem(val id: String, val name: String)
-data class StreamItem(val id: String, val name: String, val icon: String, val ext: String = "mp4")
+data class StreamItem(
+    val id: String,
+    val name: String,
+    val icon: String,
+    val ext: String = "mp4",
+    val categoryId: String = "",
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +122,7 @@ fun MastvMobileApp() {
     var currentTab by remember { mutableIntStateOf(0) }
     var m3uMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fullscreenVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var selectedLiveChannel by remember { mutableStateOf<StreamItem?>(null) }
 
     val exoPlayer = remember {
         val ds = DefaultHttpDataSource.Factory().setUserAgent("IPTVSmartersPlayer/1.0").setAllowCrossProtocolRedirects(true)
@@ -198,7 +210,13 @@ fun MastvMobileApp() {
                 navs.forEachIndexed { idx, p ->
                     NavigationBarItem(
                         selected = currentTab == idx,
-                        onClick = { if (idx != 1) exoPlayer.pause(); currentTab = idx },
+                        onClick = {
+                            if (idx != 1) {
+                                exoPlayer.pause()
+                                selectedLiveChannel = null
+                            }
+                            currentTab = idx
+                        },
                         icon = { Icon(p.second, null) },
                         label = {
                             Text(
@@ -225,8 +243,29 @@ fun MastvMobileApp() {
         Box(Modifier.fillMaxSize().padding(pad).background(BgDark)) {
             when (currentTab) {
                 0 -> VodHomeScreen(selectedServer.url, username, password, false) { u, t -> fullscreenVideo = u to t; playUrl(u) }
-                1 -> LiveTvScreen(selectedServer.url, username, password, m3uMap, exoPlayer) { playUrl(it) }
-                2 -> SportsScreen(selectedServer.url, username, password, m3uMap) { currentTab = 1; playUrl(it) }
+                1 -> LiveTvScreen(
+                    selectedServer.url,
+                    username,
+                    password,
+                    m3uMap,
+                    exoPlayer,
+                    initialChannel = selectedLiveChannel,
+                    onPlay = { playUrl(it) },
+                    onEnterPip = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            (ctx as? Activity)?.enterPictureInPictureMode(
+                                PictureInPictureParams.Builder()
+                                    .setAspectRatio(Rational(16, 9))
+                                    .build(),
+                            )
+                        }
+                    },
+                )
+                2 -> SportsScreen(selectedServer.url, username, password, prefs) { channel ->
+                    selectedLiveChannel = channel
+                    currentTab = 1
+                    playUrl(m3uMap[channel.name.trim().lowercase(Locale.ROOT)] ?: "${selectedServer.url}/live/$username/$password/${channel.id}")
+                }
                 3 -> VodHomeScreen(selectedServer.url, username, password, true) { u, t -> fullscreenVideo = u to t; playUrl(u) }
                 4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); loggedIn = false }
             }
@@ -557,18 +596,30 @@ private fun formatPlayerTime(timeMs: Long): String {
 }
 
 @Composable
-fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, String>, player: ExoPlayer, onPlay: (String) -> Unit) {
+fun LiveTvScreen(
+    dns: String,
+    user: String,
+    pass: String,
+    m3uMap: Map<String, String>,
+    player: ExoPlayer,
+    initialChannel: StreamItem?,
+    onPlay: (String) -> Unit,
+    onEnterPip: () -> Unit,
+) {
     var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
     var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
     var channels by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
     var activeCh by remember { mutableStateOf<StreamItem?>(null) }
     var search by remember { mutableStateOf("") }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var controlsVisible by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         try {
             val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
             cats = (0 until arr.length()).map { CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name")) }
-            activeCat = cats.firstOrNull()
+            activeCat = cats.firstOrNull { it.id == initialChannel?.categoryId } ?: cats.firstOrNull()
+            activeCh = initialChannel
         } catch (_: Exception) {}
     }
 
@@ -576,7 +627,10 @@ fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, St
         val c = activeCat ?: return@LaunchedEffect
         try {
             val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=${c.id}"))
-            channels = (0 until arr.length()).map { StreamItem(arr.getJSONObject(it).getString("stream_id"), arr.getJSONObject(it).getString("name"), arr.getJSONObject(it).optString("stream_icon", "")) }
+            channels = (0 until arr.length()).map {
+                val item = arr.getJSONObject(it)
+                StreamItem(item.getString("stream_id"), item.getString("name"), item.optString("stream_icon", ""), categoryId = c.id)
+            }
             if (activeCh == null && channels.isNotEmpty()) {
                 val f = channels.first(); activeCh = f
                 onPlay(m3uMap[f.name.trim().lowercase()] ?: "$dns/live/$user/$pass/${f.id}")
@@ -586,15 +640,59 @@ fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, St
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-            AndroidView(factory = { PlayerView(it).apply { this.player = player } }, modifier = Modifier.fillMaxSize())
+            AndroidView(
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        this.player = player
+                        useController = true
+                        controllerShowTimeoutMs = 3_000
+                        this.resizeMode = resizeMode
+                        setControllerVisibilityListener { visibility ->
+                            controlsVisible = visibility == View.VISIBLE
+                        }
+                    }
+                },
+                update = { view ->
+                    view.player = player
+                    view.controllerShowTimeoutMs = 3_000
+                    view.resizeMode = resizeMode
+                    view.setControllerVisibilityListener { visibility ->
+                        controlsVisible = visibility == View.VISIBLE
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
             Text(activeCh?.name ?: "MASTV EN VIVO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(10.dp).background(Color.Black.copy(0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+            if (controlsVisible) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onEnterPip, modifier = Modifier.size(42.dp)) {
+                        Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Imagen en imagen", tint = Color.White)
+                    }
+                    IconButton(
+                        onClick = {
+                            resizeMode = when (resizeMode) {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                        },
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Icon(Icons.Default.AspectRatio, contentDescription = "Cambiar relación de aspecto", tint = Color.White)
+                    }
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().background(Color(0xFF121212)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("${activeCat?.name ?: "CANALES"} >", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Buscar...", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.width(140.dp).height(44.dp))
         }
-        Row(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.weight(0.38f).fillMaxHeight().background(Color(0xFF0D0D0D))) {
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(Modifier.weight(0.38f).fillMaxSize().background(Color(0xFF0D0D0D))) {
                 items(cats) { cat ->
                     val sel = cat.id == activeCat?.id
                     Row(Modifier.fillMaxWidth().background(if (sel) Color(0xFF1F140D) else Color.Transparent).clickable { activeCat = cat }.padding(vertical = 14.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -604,7 +702,7 @@ fun LiveTvScreen(dns: String, user: String, pass: String, m3uMap: Map<String, St
                 }
             }
             val filtered = channels.filter { it.name.contains(search, ignoreCase = true) }
-            LazyColumn(Modifier.weight(0.62f).fillMaxHeight().background(Color(0xFF111111))) {
+            LazyColumn(Modifier.weight(0.62f).fillMaxSize().background(Color(0xFF111111))) {
                 itemsIndexed(filtered) { idx, ch ->
                     val sel = ch.id == activeCh?.id
                     Row(Modifier.fillMaxWidth().background(if (sel) OrangeMain.copy(0.18f) else Color.Transparent).clickable { activeCh = ch; onPlay(m3uMap[ch.name.trim().lowercase()] ?: "$dns/live/$user/$pass/${ch.id}") }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -662,31 +760,6 @@ fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean,
                 Column(Modifier.clip(RoundedCornerShape(10.dp)).background(CardDark).clickable { if (!isSeries) onPlayVod("$dns/movie/$user/$pass/${item.id}.${item.ext}", item.name) }) {
                     AsyncImage(model = item.icon, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Color.DarkGray), contentScale = ContentScale.Crop)
                     Text(item.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SportsScreen(dns: String, user: String, pass: String, m3uMap: Map<String, String>, onSelectMatch: (String) -> Unit) {
-    var matches by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        try {
-            val cats = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
-            var sid = cats.getJSONObject(0).getString("category_id")
-            for (i in 0 until cats.length()) { val n = cats.getJSONObject(i).getString("category_name"); if (n.contains("deport", true) || n.contains("evento", true) || n.contains("sport", true)) { sid = cats.getJSONObject(i).getString("category_id"); break } }
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=$sid"))
-            matches = (0 until arr.length()).map { StreamItem(arr.getJSONObject(it).getString("stream_id"), arr.getJSONObject(it).getString("name"), "") }
-        } catch (_: Exception) {}
-    }
-    Column(Modifier.fillMaxSize().padding(14.dp)) {
-        Text("🏆 PARTIDOS EN VIVO", color = OrangeMain, fontWeight = FontWeight.Black, fontSize = 16.sp); Spacer(Modifier.height(10.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(matches) { m ->
-                Row(Modifier.fillMaxWidth().background(CardDark, RoundedCornerShape(12.dp)).clickable { onSelectMatch(m3uMap[m.name.trim().lowercase()] ?: "$dns/live/$user/$pass/${m.id}") }.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(m.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Box(Modifier.size(30.dp).background(OrangeMain, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, null, tint = Color.White) }
                 }
             }
         }
