@@ -48,14 +48,29 @@ fun FastVodHomeScreen(
     isDramaOnly: Boolean,
     player: ExoPlayer,
     apiCache: SessionApiCache,
+    catalogCache: SessionCatalogCache,
 ) {
     var isSeries by remember { mutableStateOf(isDramaOnly) }
-    var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
-    var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
-    var items by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
+    val cacheKey = "$dns|$user|${if (isDramaOnly) "drama" else if (isSeries) "series" else "movies"}"
+    val snapshot = remember(cacheKey) { catalogCache.get(cacheKey) }
+    var cats by remember(cacheKey) { mutableStateOf(snapshot?.categories ?: emptyList()) }
+    var activeCat by remember(cacheKey) { mutableStateOf(snapshot?.categories?.firstOrNull { it.id == snapshot.activeCategoryId }) }
+    var items by remember(cacheKey) { mutableStateOf(snapshot?.items ?: emptyList()) }
     var search by remember { mutableStateOf("") }
     var selectedItem by remember { mutableStateOf<StreamItem?>(null) }
     var heroIdx by remember { mutableIntStateOf(0) }
+    var platformFilter by remember { mutableStateOf<List<String>?>(null) }
+
+    val platforms = listOf(
+        PlatformBrand("Netflix", listOf("netflix"), Color(0xFFE50914)),
+        PlatformBrand("Prime Video", listOf("prime video", "amazon prime", "primevideo"), Color(0xFF0F79AF)),
+        PlatformBrand("Disney+", listOf("disney"), Color(0xFF102F91)),
+        PlatformBrand("HBO Max", listOf("hbo", "hbo max", "max"), Color(0xFF4B1E99)),
+        PlatformBrand("Paramount+", listOf("paramount"), Color(0xFF1046B9)),
+        PlatformBrand("ViX", listOf("vix"), Color(0xFFFF5A13)),
+        PlatformBrand("Crunchyroll", listOf("crunchyroll"), Color(0xFFF47521)),
+        PlatformBrand("Apple TV+", listOf("apple tv"), Color(0xFFF5F5F7), Color(0xFF111111)),
+    )
 
     LaunchedEffect(isDramaOnly, isSeries, dns, user, pass) {
         try {
@@ -90,6 +105,10 @@ fun FastVodHomeScreen(
                     items = (seriesItems + vodItems).filter {
                         it.categoryId in matchingCategoryIds || it.name.matchesDramaContent()
                     }
+                    catalogCache.put(
+                        cacheKey,
+                        SessionCatalogCache.Snapshot(cats, items, null),
+                    )
                 }
             } else {
                 val act = if (isSeries) "get_series_categories" else "get_vod_categories"
@@ -98,6 +117,7 @@ fun FastVodHomeScreen(
                     CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name"))
                 }
                 activeCat = cats.firstOrNull()
+                catalogCache.put(cacheKey, SessionCatalogCache.Snapshot(cats, items, activeCat?.id))
             }
         } catch (_: Exception) {}
     }
@@ -111,10 +131,19 @@ fun FastVodHomeScreen(
             val maxItems = minOf(arr.length(), 80)
             items = parseStreams(arr, isSeries).take(maxItems)
             heroIdx = 0
+            catalogCache.put(cacheKey, SessionCatalogCache.Snapshot(cats, items, c.id))
         } catch (_: Exception) {}
     }
 
-    val slides = items.take(5)
+    val platformItems = if (platformFilter == null) {
+        items
+    } else {
+        items.filter { item ->
+            val name = item.name.lowercase(Locale.ROOT)
+            platformFilter!!.any { name.contains(it) }
+        }
+    }
+    val slides = platformItems.take(5)
     LaunchedEffect(slides) {
         if (slides.size > 1) {
             while (true) { delay(4500); heroIdx = (heroIdx + 1) % slides.size }
@@ -143,7 +172,7 @@ fun FastVodHomeScreen(
                     modifier = Modifier.weight(1f).height(54.dp),
                 )
             }
-            val filtered = items.filter { it.name.contains(search, ignoreCase = true) }
+            val filtered = platformItems.filter { it.name.contains(search, ignoreCase = true) }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -226,14 +255,39 @@ fun FastVodHomeScreen(
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cats) { cat ->
-                val sel = cat.id == activeCat?.id
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp).clickable { activeCat = cat }) {
-                    Box(Modifier.size(80.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF161616)).border(if (sel) 2.dp else 1.dp, if (sel) OrangeMain else Color(0xFF27272A), RoundedCornerShape(16.dp)).padding(8.dp), contentAlignment = Alignment.Center) {
-                        Text(cat.name, color = if (sel) OrangeMain else Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(cat.name, color = if (sel) OrangeMain else Color.Gray, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            items(platforms) { platform ->
+                val matchingCategory = cats.firstOrNull { cat ->
+                    val name = cat.name.lowercase(Locale.ROOT)
+                    platform.tokens.any { name.contains(it) }
+                }
+                val selected = matchingCategory?.id == activeCat?.id
+                Box(
+                    Modifier
+                        .size(112.dp, 80.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(platform.background)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else Color.White.copy(0.12f), RoundedCornerShape(16.dp))
+                        .clickable {
+                            val match = matchingCategory
+                            if (match != null) {
+                                platformFilter = null
+                                activeCat = match
+                            } else {
+                                platformFilter = platform.tokens
+                            }
+                        }
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        platform.name,
+                        color = platform.foreground,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
                 }
             }
         }
@@ -243,7 +297,7 @@ fun FastVodHomeScreen(
             Text("Más >", color = OrangeMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
 
-        val filtered = items.filter { it.name.contains(search, ignoreCase = true) }
+        val filtered = platformItems.filter { it.name.contains(search, ignoreCase = true) }
         filtered.chunked(3).forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowItems.forEach { item ->
