@@ -92,24 +92,6 @@ class SessionApiCache {
             synchronized(responses) { responses[url] } ?: fetchText(url).also { response ->
                 synchronized(responses) { responses[url] = response }
             }
-
-            class SessionCatalogCache {
-                data class Snapshot(
-                    val categories: List<CategoryItem>,
-                    val items: List<StreamItem>,
-                    val activeCategoryId: String?,
-                )
-
-                private val snapshots = mutableMapOf<String, Snapshot>()
-
-                fun get(key: String): Snapshot? = synchronized(snapshots) { snapshots[key] }
-
-                fun put(key: String, snapshot: Snapshot) {
-                    synchronized(snapshots) { snapshots[key] = snapshot }
-                }
-
-                fun clear() = synchronized(snapshots) { snapshots.clear() }
-            }
         }
     }
 
@@ -117,6 +99,24 @@ class SessionApiCache {
         synchronized(responses) { responses.clear() }
         synchronized(locks) { locks.clear() }
     }
+}
+
+class SessionCatalogCache {
+    data class Snapshot(
+        val categories: List<CategoryItem>,
+        val items: List<StreamItem>,
+        val activeCategoryId: String?,
+    )
+
+    private val snapshots = mutableMapOf<String, Snapshot>()
+
+    fun get(key: String): Snapshot? = synchronized(snapshots) { snapshots[key] }
+
+    fun put(key: String, snapshot: Snapshot) {
+        synchronized(snapshots) { snapshots[key] = snapshot }
+    }
+
+    fun clear() = synchronized(snapshots) { snapshots.clear() }
 }
 
 private val dramaKeywords = listOf("dramabox", "drama", "novela corta", "novelas cortas")
