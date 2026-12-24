@@ -40,7 +40,7 @@ if ($username === '' || $password === '') {
 
 $dns = rtrim($servers[$server], '/');
 $query = ['username' => $username, 'password' => $password];
-foreach (['action', 'category_id', 'vod_id', 'series_id'] as $parameter) {
+foreach (['action', 'category_id', 'vod_id', 'series_id', 'stream_id', 'limit'] as $parameter) {
     if (isset($_POST[$parameter]) && !is_string($_POST[$parameter])) {
         http_response_code(400);
         echo json_encode(['error' => 'Parámetros no válidos']);
@@ -49,6 +49,16 @@ foreach (['action', 'category_id', 'vod_id', 'series_id'] as $parameter) {
     if (isset($_POST[$parameter]) && $_POST[$parameter] !== '') {
         $query[$parameter] = trim($_POST[$parameter]);
     }
+}
+if (isset($query['stream_id']) && !preg_match('/^\d+$/', $query['stream_id'])) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Canal no válido']);
+    exit;
+}
+if (isset($query['limit']) && (!preg_match('/^\d{1,3}$/', $query['limit']) || (int) $query['limit'] < 1 || (int) $query['limit'] > 100)) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Límite no válido']);
+    exit;
 }
 $url = $dns . '/player_api.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
 
