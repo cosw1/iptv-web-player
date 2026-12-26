@@ -67,6 +67,8 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -198,11 +200,13 @@ private suspend fun fetchChannelEvents(
     credentials: String,
     channel: StreamItem,
     category: String,
+    apiCache: SessionApiCache,
 ): List<ScheduledSportEvent> {
     val simple = runCatching {
         JSONObject(
-            fetchText(
+            apiCache.fetch(
                 "$dns/player_api.php?$credentials&action=get_simple_data_table&stream_id=${queryValue(channel.id)}",
+                5000,
             ),
         )
     }.getOrNull()
@@ -212,8 +216,9 @@ private suspend fun fetchChannelEvents(
         return parseEvents(channel, category, JSONObject().put("epg_listings", simpleListings))
     }
     val short = JSONObject(
-        fetchText(
+        apiCache.fetch(
             "$dns/player_api.php?$credentials&action=get_short_epg&stream_id=${queryValue(channel.id)}&limit=20",
+            5000,
         ),
     )
     return parseEvents(channel, category, short)
@@ -229,11 +234,13 @@ fun SportsScreen(
     dns: String,
     user: String,
     pass: String,
+    apiCache: SessionApiCache,
     reminderPrefs: SharedPreferences,
     onSelectMatch: (StreamItem) -> Unit,
 ) {
     val context = LocalContext.current
     var events by remember { mutableStateOf<List<ScheduledSportEvent>>(emptyList()) }
+    var sportsChannels by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableStateOf("HORARIO") }
@@ -259,56 +266,76 @@ fun SportsScreen(
     LaunchedEffect(dns, user, pass) {
         loading = true
         error = null
+        events = emptyList()
+        sportsChannels = emptyList()
         try {
             val credentials = "username=${queryValue(user)}&password=${queryValue(pass)}"
-            val categoriesJson = JSONArray(
-                fetchText("$dns/player_api.php?$credentials&action=get_live_categories"),
-            )
-            val categories = (0 until categoriesJson.length()).mapNotNull { index ->
-                val category = categoriesJson.optJSONObject(index) ?: return@mapNotNull null
-                CategoryItem(category.optString("category_id"), category.optString("category_name"))
-            }
-            val sportsCategories = categories.filter { category ->
-                category.name.contains(
-                    Regex("evento|deport|sport|futbol|football|soccer|espn|fox|liga|nba|nfl|uefa|bein", RegexOption.IGNORE_CASE),
-                )
-            }.ifEmpty { categories.take(1) }
-            val channelsByCategory = sportsCategories.map { category ->
-                val channelJson = JSONArray(
-                    fetchText("$dns/player_api.php?$credentials&action=get_live_streams&category_id=${queryValue(category.id)}"),
-                )
-                category to (0 until channelJson.length()).mapNotNull { index ->
-                    val item = channelJson.optJSONObject(index) ?: return@mapNotNull null
-                    StreamItem(
-                        id = item.optString("stream_id"),
-                        name = item.optString("name"),
-                        icon = item.optString("stream_icon"),
-                        categoryId = category.id,
-                    )
+            val sportsRegex = Regex("deportes|eventos|espn|fox\\s*sports|d\\s*sports|ufc|nba|nfl", RegexOption.IGNORE_CASE)
+            val channelsByCategory = withTimeout(5000) {
+                val categoriesJson = JSONArray(apiCache.fetch("$dns/player_api.php?$credentials&action=get_live_categories", 5000))
+                val categories = (0 until categoriesJson.length()).mapNotNull { index ->
+                    val category = categoriesJson.optJSONObject(index) ?: return@mapNotNull null
+                    CategoryItem(category.optString("category_id"), category.optString("category_name"))
                 }
-            }
-            var failedEpgLookups = 0
-            val fetched = coroutineScope {
-                channelsByCategory.flatMap { (category, channels) ->
-                    channels.chunked(6).flatMap { batch ->
-                        batch.map { channel ->
-                            async {
-                                runCatching {
-                                    fetchChannelEvents(dns, credentials, channel, category.name)
-                                }.getOrElse {
-                                    failedEpgLookups++
-                                    emptyList()
-                                }
-                            }
-                        }.awaitAll()
+                val sportsCategories = categories.filter { sportsRegex.containsMatchIn(it.name) }
+                val cachedChannels = categories.filterNot { sportsRegex.containsMatchIn(it.name) }.mapNotNull { category ->
+                    val url = "$dns/player_api.php?$credentials&action=get_live_streams&category_id=${queryValue(category.id)}"
+                    val cached = apiCache.cached(url) ?: return@mapNotNull null
+                    val array = JSONArray(cached)
+                    val matches = (0 until array.length()).mapNotNull { index ->
+                        val item = array.optJSONObject(index) ?: return@mapNotNull null
+                        val name = item.optString("name")
+                        if (!sportsRegex.containsMatchIn(name)) return@mapNotNull null
+                        StreamItem(item.optString("stream_id"), name, item.optString("stream_icon"), categoryId = category.id)
                     }
+                    if (matches.isEmpty()) null else category to matches
+                }
+                coroutineScope {
+                    cachedChannels + sportsCategories.map { category ->
+                        async {
+                            val url = "$dns/player_api.php?$credentials&action=get_live_streams&category_id=${queryValue(category.id)}"
+                            val channelJson = JSONArray(apiCache.fetch(url, 5000))
+                            category to (0 until channelJson.length()).mapNotNull { index ->
+                                val item = channelJson.optJSONObject(index) ?: return@mapNotNull null
+                                val name = item.optString("name")
+                                if (!sportsRegex.containsMatchIn(name) && !sportsRegex.containsMatchIn(category.name)) {
+                                    return@mapNotNull null
+                                }
+                                StreamItem(
+                                    id = item.optString("stream_id"),
+                                    name = name,
+                                    icon = item.optString("stream_icon"),
+                                    categoryId = category.id,
+                                )
+                            }
+                        }
+                    }.awaitAll()
                 }
             }
-            val orderedEvents = fetched.flatten().sortedBy(ScheduledSportEvent::startUtc)
-            if (orderedEvents.isEmpty() && failedEpgLookups > 0) {
-                error = "El servidor no pudo proporcionar la guía de programación deportiva"
+            sportsChannels = channelsByCategory.flatMap { it.second }.distinctBy(StreamItem::id).take(30)
+            loading = false
+            if (sportsChannels.isEmpty()) {
+                error = "No se encontraron canales deportivos en los datos de sesión."
                 return@LaunchedEffect
             }
+            val fetched = withTimeoutOrNull(5000) {
+                coroutineScope {
+                    channelsByCategory.flatMap { (category, channels) ->
+                        channels.chunked(6).flatMap { batch ->
+                            batch.map { channel ->
+                                async {
+                                    runCatching {
+                                        fetchChannelEvents(dns, credentials, channel, category.name, apiCache)
+                                    }.getOrElse {
+                                        emptyList()
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+                    }
+                }
+            }.orEmpty()
+            val orderedEvents = fetched.flatten().sortedBy(ScheduledSportEvent::startUtc)
             events = orderedEvents
             val savedReminders = reminderPrefs.getStringSet(SPORTS_REMINDERS_KEY, emptySet()).orEmpty()
             orderedEvents.filter { it.id in savedReminders }.forEach { scheduleReminder(context, it) }
@@ -390,6 +417,22 @@ fun SportsScreen(
             }
             error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(error.orEmpty(), color = Color.LightGray)
+            }
+            events.isEmpty() && sportsChannels.isNotEmpty() -> LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(sportsChannels, key = StreamItem::id) { channel ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(CardDark).clickable { onSelectMatch(channel) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(channel.name, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Ver canal", tint = OrangeMain)
+                    }
+                }
             }
             events.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("El servidor no publica horarios EPG para los canales deportivos.", color = Color.Gray)
