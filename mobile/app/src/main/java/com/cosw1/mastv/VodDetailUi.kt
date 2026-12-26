@@ -7,7 +7,9 @@ import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
+import androidx.annotation.OptIn
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -23,7 +25,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,12 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -50,6 +56,7 @@ fun FastVodHomeScreen(
     player: ExoPlayer,
     apiCache: SessionApiCache,
     catalogCache: SessionCatalogCache,
+    onFullscreenChanged: (Boolean) -> Unit,
 ) {
     var isSeries by remember { mutableStateOf(isDramaOnly) }
     val cacheKey = "$dns|$user|${if (isDramaOnly) "drama" else if (isSeries) "series" else "movies"}"
@@ -61,6 +68,7 @@ fun FastVodHomeScreen(
     var selectedItem by remember { mutableStateOf<StreamItem?>(null) }
     var heroIdx by remember { mutableIntStateOf(0) }
     var platformFilter by remember { mutableStateOf<List<String>?>(null) }
+    var platformError by remember { mutableStateOf<String?>(null) }
 
     val platforms = listOf(
         PlatformBrand("Netflix", listOf("netflix"), Color(0xFFE50914)),
@@ -76,18 +84,19 @@ fun FastVodHomeScreen(
     LaunchedEffect(isDramaOnly, isSeries, dns, user, pass) {
         try {
             if (isDramaOnly) {
-                coroutineScope {
+                withTimeoutOrNull(5000) {
+                    coroutineScope {
                     val seriesCategoriesRequest = async {
-                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series_categories")
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series_categories", 5000)
                     }
                     val vodCategoriesRequest = async {
-                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_categories")
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_categories", 5000)
                     }
                     val seriesRequest = async {
-                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series")
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series", 5000)
                     }
                     val vodRequest = async {
-                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_streams")
+                        apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_streams", 5000)
                     }
                     fun parseCategories(json: String) = JSONArray(json).let { array ->
                         (0 until array.length()).map { index ->
@@ -110,10 +119,11 @@ fun FastVodHomeScreen(
                         cacheKey,
                         SessionCatalogCache.Snapshot(cats, items, null),
                     )
+                    }
                 }
             } else {
                 val act = if (isSeries) "get_series_categories" else "get_vod_categories"
-                val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act"))
+                val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act", 5000))
                 cats = (0 until arr.length()).map {
                     CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name"))
                 }
@@ -128,7 +138,7 @@ fun FastVodHomeScreen(
         val c = activeCat ?: return@LaunchedEffect
         try {
             val act = if (isSeries) "get_series" else "get_vod_streams"
-            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}", 5000))
             val maxItems = minOf(arr.length(), 80)
             items = parseStreams(arr, isSeries).take(maxItems)
             heroIdx = 0
@@ -141,7 +151,7 @@ fun FastVodHomeScreen(
     } else {
         items.filter { item ->
             val name = item.name.lowercase(Locale.ROOT)
-            platformFilter!!.any { name.contains(it) }
+            platformFilter.orEmpty().any { name.contains(it) }
         }
     }
     val slides = platformItems.take(5)
@@ -151,8 +161,8 @@ fun FastVodHomeScreen(
         }
     }
 
-    if (selectedItem != null) {
-        FastMovieDetailScreen(dns, user, pass, selectedItem!!, selectedItem!!.isSeries, player, apiCache, autoPlayOnOpen = isDramaOnly) {
+    selectedItem?.let { item ->
+        FastMovieDetailScreen(dns, user, pass, item, item.isSeries, player, apiCache, autoPlayOnOpen = isDramaOnly, onFullscreenChanged = onFullscreenChanged) {
             player.stop()
             selectedItem = null
         }
@@ -269,12 +279,19 @@ fun FastVodHomeScreen(
                         .background(platform.background)
                         .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else Color.White.copy(0.12f), RoundedCornerShape(16.dp))
                         .clickable {
-                            val match = matchingCategory
-                            if (match != null) {
-                                platformFilter = null
-                                activeCat = match
-                            } else {
-                                platformFilter = platform.tokens
+                            try {
+                                val tokens = platform.tokens.filter(String::isNotBlank)
+                                if (tokens.isEmpty()) throw IllegalStateException("Plataforma sin filtro válido")
+                                val match = matchingCategory
+                                if (match != null) {
+                                    platformFilter = null
+                                    activeCat = match
+                                } else {
+                                    platformFilter = tokens
+                                }
+                                platformError = null
+                            } catch (exception: Exception) {
+                                platformError = exception.message ?: "No se pudo aplicar el filtro"
                             }
                         }
                         .padding(8.dp),
@@ -292,6 +309,7 @@ fun FastVodHomeScreen(
                 }
             }
         }
+        platformError?.let { Text(it, color = Color(0xFFFF5252), fontSize = 11.sp) }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (isDramaOnly) "🔥 DRAMABOX DESTACADOS" else "🔥 HOY RECOMIENDA", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
@@ -315,6 +333,7 @@ fun FastVodHomeScreen(
 }
 
 @Composable
+@OptIn(UnstableApi::class)
 fun FastMovieDetailScreen(
     dns: String,
     user: String,
@@ -324,12 +343,15 @@ fun FastMovieDetailScreen(
     player: ExoPlayer,
     apiCache: SessionApiCache,
     autoPlayOnOpen: Boolean = false,
+    onFullscreenChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
     var isPlaying by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var posMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf(1L) }
     var activeUrl by remember { mutableStateOf("$dns/movie/$user/$pass/${item.id}.${item.ext}") }
@@ -346,6 +368,11 @@ fun FastMovieDetailScreen(
             isPaused = !player.isPlaying
             delay(500)
         }
+    }
+    LaunchedEffect(controlsVisible, lastInteraction) {
+        if (!controlsVisible) return@LaunchedEffect
+        delay(3000)
+        if (System.currentTimeMillis() - lastInteraction >= 3000) controlsVisible = false
     }
 
     LaunchedEffect(item) {
@@ -393,12 +420,35 @@ fun FastMovieDetailScreen(
         return if (h > 0) String.format("%d:%02d:%02d", h, m, sec) else String.format("%02d:%02d", m, sec)
     }
 
+    fun showControls() {
+        controlsVisible = true
+        lastInteraction = System.currentTimeMillis()
+    }
+
     fun toggleFullscreen(full: Boolean) {
         isFullscreen = full
+        onFullscreenChanged(full)
+        showControls()
         (ctx as? Activity)?.requestedOrientation = if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
+    DisposableEffect(isFullscreen) {
+        val window = (ctx as? Activity)?.window
+        val controller = window?.let { WindowInsetsControllerCompat(it, it.decorView) }
+        if (isFullscreen) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (isFullscreen) onFullscreenChanged(false)
+        }
+    }
+
     fun startPlayback(url: String) {
+        showControls()
         activeUrl = url; isPlaying = true
         player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.play()
     }
@@ -408,26 +458,26 @@ fun FastMovieDetailScreen(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(0.28f))) {
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { if (fullscreenMode) toggleFullscreen(false) else onBack() }) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
+                    IconButton(onClick = { showControls(); if (fullscreenMode) toggleFullscreen(false) else onBack() }) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
                     if (isPlaying) Text(item.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(Icons.Default.FavoriteBorder, null, tint = Color.White, modifier = Modifier.padding(end = 8.dp))
             }
             Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { player.seekTo(maxOf(0L, player.currentPosition - 60000L)) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { showControls(); player.seekTo(maxOf(0L, player.currentPosition - 60000L)) }) {
                     Icon(Icons.Default.Replay, null, tint = Color.White, modifier = Modifier.size(28.dp))
                     Text("1m", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
-                Box(Modifier.size(54.dp).background(Color.White, CircleShape).clickable { if (player.isPlaying) player.pause() else player.play() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(54.dp).background(Color.White, CircleShape).clickable { showControls(); if (player.isPlaying) player.pause() else player.play() }, contentAlignment = Alignment.Center) {
                     Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, null, tint = Color.Black, modifier = Modifier.size(32.dp))
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { player.seekTo(player.currentPosition + 60000L) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { showControls(); player.seekTo(player.currentPosition + 60000L) }) {
                     Icon(Icons.Default.Forward, null, tint = Color.White, modifier = Modifier.size(28.dp))
                     Text("1m", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Slider(value = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f), onValueChange = { player.seekTo((it * durMs).toLong()) }, colors = SliderDefaults.colors(thumbColor = OrangeMain, activeTrackColor = OrangeMain))
+                Slider(value = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f), onValueChange = { showControls(); player.seekTo((it * durMs).toLong()) }, colors = SliderDefaults.colors(thumbColor = OrangeMain, activeTrackColor = OrangeMain))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(fmtTime(posMs), color = Color.White, fontSize = 11.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -442,6 +492,7 @@ fun FastMovieDetailScreen(
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(OrangeMain)
                                     .clickable {
+                                        showControls()
                                         val idx = episodes.indexOfFirst { it.second == activeUrl }
                                         val next = episodes.getOrNull(idx + 1)
                                         if (next != null) {
@@ -462,18 +513,28 @@ fun FastMovieDetailScreen(
     }
 
     if (isFullscreen) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
-            CustomOverlayControls(true)
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .pointerInput(isFullscreen) {
+                    detectTapGestures { showControls() }
+                },
+        ) {
+            AndroidView(factory = { createLivePlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
+            if (controlsVisible) CustomOverlayControls(true)
         }
         return
     }
 
     Column(Modifier.fillMaxSize().background(BgDark).verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+                .pointerInput(isPlaying) {
+                    detectTapGestures { showControls() }
+                },
+        ) {
             if (isPlaying) {
-                AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
-                CustomOverlayControls(false)
+                AndroidView(factory = { createLivePlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
+                if (controlsVisible) CustomOverlayControls(false)
             } else {
                 AsyncImage(model = item.icon, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(0.35f)))

@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
@@ -61,8 +63,13 @@ import androidx.media3.ui.TrackSelectionDialogBuilder
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -73,6 +80,10 @@ import java.util.*
 val OrangeMain = Color(0xFFFF5E00)
 val BgDark = Color(0xFF0B0B0B)
 val CardDark = Color(0xFF141414)
+private val tvDramaKeywords = listOf("dramabox", "drama", "novela")
+
+private fun String.matchesDramaContent(): Boolean =
+    tvDramaKeywords.any { contains(it, ignoreCase = true) }
 
 data class ServerOption(val name: String, val url: String)
 data class CategoryItem(val id: String, val name: String)
@@ -84,8 +95,29 @@ data class StreamItem(
     val categoryId: String = "",
 )
 
+class SessionApiCache {
+    private val responses = mutableMapOf<String, String>()
+    private val locks = mutableMapOf<String, Mutex>()
+
+    suspend fun fetch(url: String, timeoutMs: Int = 12000): String {
+        val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
+        return lock.withLock {
+            synchronized(responses) { responses[url] } ?: fetchText(url, timeoutMs).also { response ->
+                synchronized(responses) { responses[url] = response }
+            }
+        }
+    }
+
+    fun cached(url: String): String? = synchronized(responses) { responses[url] }
+
+    fun clear() {
+        synchronized(responses) { responses.clear() }
+        synchronized(locks) { locks.clear() }
+    }
+}
+
 @UnstableApi
-private fun createLivePlayerView(context: Context): PlayerView =
+internal fun createLivePlayerView(context: Context): PlayerView =
     LayoutInflater.from(context).inflate(R.layout.live_player_view, null, false) as PlayerView
 
 class MainActivity : ComponentActivity() {
@@ -110,10 +142,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
+suspend fun fetchText(urlStr: String, timeoutMs: Int = 12000): String = withContext(Dispatchers.IO) {
     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
         setRequestProperty("User-Agent", "IPTVSmartersPlayer/1.0")
-        connectTimeout = 12000; readTimeout = 12000
+        connectTimeout = timeoutMs; readTimeout = timeoutMs
     }
     conn.inputStream.bufferedReader().use { it.readText() }
 }
@@ -134,9 +166,12 @@ fun MastvMobileApp() {
     }
 
     var loggedIn by remember { mutableStateOf(false) }
-    var selectedServer by remember { mutableStateOf(servers[0]) }
+    var selectedServer by remember {
+        mutableStateOf(servers.firstOrNull { it.url == prefs.getString("server_url", null) } ?: servers[0])
+    }
     var username by remember { mutableStateOf(prefs.getString("user", "") ?: "") }
     var password by remember { mutableStateOf(prefs.getString("pass", "") ?: "") }
+    var restoringSession by remember { mutableStateOf(username.isNotBlank() && password.isNotBlank()) }
     var expText by remember { mutableStateOf("--/--/----") }
     var daysLeft by remember { mutableStateOf("--") }
     var consText by remember { mutableStateOf("0/1") }
@@ -145,6 +180,7 @@ fun MastvMobileApp() {
     var fullscreenVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
     var selectedLiveChannel by remember { mutableStateOf<StreamItem?>(null) }
     var fullscreenLive by remember { mutableStateOf(false) }
+    val apiCache = remember { SessionApiCache() }
 
     val exoPlayer = remember {
         val ds = DefaultHttpDataSource.Factory().setUserAgent("IPTVSmartersPlayer/1.0").setAllowCrossProtocolRedirects(true)
@@ -152,6 +188,31 @@ fun MastvMobileApp() {
     }
     DisposableEffect(Unit) { onDispose { exoPlayer.release() } }
     fun playUrl(url: String) { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
+
+    LaunchedEffect(Unit) {
+        if (username.isNotBlank() && password.isNotBlank()) {
+            try {
+                val response = fetchText(
+                    "${selectedServer.url}/player_api.php?username=${username.trim()}&password=${password.trim()}",
+                    5000,
+                )
+                val info = JSONObject(response).optJSONObject("user_info")
+                if (info?.optInt("auth") == 1) {
+                    consText = "${info.optString("active_cons", "0")}/${info.optString("max_connections", "1")}"
+                    val exp = info.optLong("exp_date", 0L)
+                    if (exp > 0) {
+                        expText = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(exp * 1000))
+                        daysLeft = maxOf(0, ((exp * 1000 - System.currentTimeMillis()) / 86400000L)).toString()
+                    }
+                    loggedIn = true
+                }
+            } catch (_: Exception) {
+                // Retain credentials and show login if the server is temporarily unavailable.
+            } finally {
+                restoringSession = false
+            }
+        }
+    }
 
     if (isPipMode) {
         AndroidView(
@@ -161,15 +222,23 @@ fun MastvMobileApp() {
         return
     }
 
-    if (fullscreenVideo != null) {
+    val fullVideo = fullscreenVideo
+    if (fullVideo != null) {
         TvFullscreenPlayer(
             player = exoPlayer,
-            title = fullscreenVideo!!.second,
+            title = fullVideo.second,
             onExit = {
                 exoPlayer.stop()
                 fullscreenVideo = null
             },
         )
+        return
+    }
+
+    if (restoringSession) {
+        Box(Modifier.fillMaxSize().background(BgDark), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = OrangeMain)
+        }
         return
     }
 
@@ -199,7 +268,7 @@ fun MastvMobileApp() {
             OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Cuenta") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { IconButton(onClick = { showPass = !showPass }) { Icon(if (showPass) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
-            if (errorMsg != null) { Spacer(Modifier.height(8.dp)); Text(errorMsg!!, color = Color(0xFFFF5252), fontSize = 12.sp) }
+            errorMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = Color(0xFFFF5252), fontSize = 12.sp) }
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
@@ -209,7 +278,11 @@ fun MastvMobileApp() {
                             val res = fetchText("${selectedServer.url}/player_api.php?username=${username.trim()}&password=${password.trim()}")
                             val info = JSONObject(res).getJSONObject("user_info")
                             if (info.optInt("auth") == 1) {
-                                prefs.edit().putString("user", username.trim()).putString("pass", password.trim()).apply()
+                                prefs.edit()
+                                    .putString("user", username.trim())
+                                    .putString("pass", password.trim())
+                                    .putString("server_url", selectedServer.url)
+                                    .apply()
                                 consText = "${info.optString("active_cons", "0")}/${info.optString("max_connections", "1")}"
                                 val exp = info.optLong("exp_date", 0L)
                                 if (exp > 0) { expText = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(exp * 1000)); daysLeft = maxOf(0, ((exp * 1000 - System.currentTimeMillis()) / 86400000L)).toString() }
@@ -273,33 +346,45 @@ fun MastvMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(BgDark)) {
             when (currentTab) {
-                0 -> VodHomeScreen(selectedServer.url, username, password, false) { u, t -> fullscreenVideo = u to t; playUrl(u) }
+                0 -> VodHomeScreen(selectedServer.url, username, password, false, apiCache) { u, t -> fullscreenVideo = u to t; playUrl(u) }
                 1 -> LiveTvScreen(
                     selectedServer.url,
                     username,
                     password,
                     m3uMap,
                     exoPlayer,
+                    apiCache,
                     initialChannel = selectedLiveChannel,
                     onPlay = { playUrl(it) },
                     onFullscreenChanged = { fullscreenLive = it },
                     onEnterPip = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            (ctx as? Activity)?.enterPictureInPictureMode(
-                                PictureInPictureParams.Builder()
-                                    .setAspectRatio(Rational(16, 9))
-                                    .build(),
-                            )
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && exoPlayer.currentMediaItem != null) {
+                                (ctx as? Activity)?.enterPictureInPictureMode(
+                                    PictureInPictureParams.Builder()
+                                        .setAspectRatio(Rational(16, 9))
+                                        .build(),
+                                )
+                            }
+                        } catch (_: IllegalArgumentException) {
+                            fullscreenLive = false
+                        } catch (_: IllegalStateException) {
+                            fullscreenLive = false
                         }
                     },
                 )
-                2 -> SportsScreen(selectedServer.url, username, password, prefs) { channel ->
+                2 -> SportsScreen(selectedServer.url, username, password, apiCache, prefs) { channel ->
                     selectedLiveChannel = channel
                     currentTab = 1
                     playUrl(m3uMap[channel.name.trim().lowercase(Locale.ROOT)] ?: "${selectedServer.url}/live/$username/$password/${channel.id}")
                 }
-                3 -> VodHomeScreen(selectedServer.url, username, password, true) { u, t -> fullscreenVideo = u to t; playUrl(u) }
-                4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) { exoPlayer.stop(); loggedIn = false }
+                3 -> VodHomeScreen(selectedServer.url, username, password, true, apiCache) { u, t -> fullscreenVideo = u to t; playUrl(u) }
+                4 -> SettingsScreen(username, expText, daysLeft, consText, selectedServer.name) {
+                    exoPlayer.stop()
+                    apiCache.clear()
+                    prefs.edit().remove("user").remove("pass").remove("server_url").apply()
+                    loggedIn = false
+                }
             }
         }
     }
@@ -324,6 +409,14 @@ private fun TvFullscreenPlayer(
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    DisposableEffect(Unit) {
+        val activity = context as? Activity
+        val controller = activity?.window?.let { WindowInsetsControllerCompat(it, it.decorView) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -341,9 +434,9 @@ private fun TvFullscreenPlayer(
         }
     }
     LaunchedEffect(controlsVisible, isPlaying, lastInteraction) {
-        if (!controlsVisible || !isPlaying) return@LaunchedEffect
-        delay(8_000)
-        if (controlsVisible && player.isPlaying) controlsVisible = false
+        if (!controlsVisible) return@LaunchedEffect
+        delay(3_000)
+        if (controlsVisible) controlsVisible = false
     }
     LaunchedEffect(controlsVisible) {
         if (controlsVisible) {
@@ -398,7 +491,7 @@ private fun TvFullscreenPlayer(
     ) {
         AndroidView(
             factory = { viewContext ->
-                PlayerView(viewContext).apply {
+                createLivePlayerView(viewContext).apply {
                     this.player = player
                     useController = false
                     isFocusable = false
@@ -635,6 +728,7 @@ fun LiveTvScreen(
     pass: String,
     m3uMap: Map<String, String>,
     player: ExoPlayer,
+    apiCache: SessionApiCache,
     initialChannel: StreamItem?,
     onPlay: (String) -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
@@ -650,6 +744,8 @@ fun LiveTvScreen(
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var fullscreen by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastControlInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var aspectLabel by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(player) {
@@ -662,11 +758,22 @@ fun LiveTvScreen(
         onDispose { player.removeListener(listener) }
     }
 
+    LaunchedEffect(controlsVisible, lastControlInteraction, fullscreen) {
+        if (!controlsVisible) return@LaunchedEffect
+        delay(3000)
+        if (System.currentTimeMillis() - lastControlInteraction >= 3000) controlsVisible = false
+    }
+
     LaunchedEffect(aspectLabel) {
         if (aspectLabel != null) {
             delay(2_000)
             aspectLabel = null
         }
+    }
+
+    fun showLiveControls() {
+        controlsVisible = true
+        lastControlInteraction = System.currentTimeMillis()
     }
 
     DisposableEffect(fullscreen) {
@@ -702,6 +809,7 @@ fun LiveTvScreen(
 
     fun setFullscreen(enabled: Boolean) {
         fullscreen = enabled
+        showLiveControls()
         onFullscreenChanged(enabled)
     }
 
@@ -730,7 +838,7 @@ fun LiveTvScreen(
 
     LaunchedEffect(Unit) {
         try {
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_live_categories", 5000))
             cats = (0 until arr.length()).map { CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name")) }
             activeCat = cats.firstOrNull { it.id == initialChannel?.categoryId } ?: cats.firstOrNull()
             activeCh = initialChannel
@@ -740,7 +848,7 @@ fun LiveTvScreen(
     LaunchedEffect(activeCat) {
         val c = activeCat ?: return@LaunchedEffect
         try {
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=${c.id}"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_live_streams&category_id=${c.id}", 5000))
             channels = (0 until arr.length()).map {
                 val item = arr.getJSONObject(it)
                 StreamItem(item.getString("stream_id"), item.getString("name"), item.optString("stream_icon", ""), categoryId = c.id)
@@ -753,8 +861,15 @@ fun LiveTvScreen(
     }
 
     if (fullscreen) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).pointerInput(fullscreen) {
+                detectTapGestures {
+                    showLiveControls()
+                }
+            },
+        ) {
             LivePlayerSurface(player, resizeMode, Modifier.fillMaxSize())
+            if (controlsVisible) {
             Text(
                 activeCh?.name ?: "MASTV EN VIVO",
                 color = Color.White,
@@ -769,19 +884,19 @@ fun LiveTvScreen(
                     .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onEnterPip) {
+                IconButton(onClick = { showLiveControls(); onEnterPip() }) {
                     Icon(Icons.Default.PictureInPictureAlt, "Imagen en imagen", tint = Color.White)
                 }
-                IconButton(onClick = ::changeAspectRatio) {
+                IconButton(onClick = { showLiveControls(); changeAspectRatio() }) {
                     Icon(Icons.Default.AspectRatio, "Cambiar relación de aspecto", tint = Color.White)
                 }
                 LiveFullscreenToggle(fullscreen) { setFullscreen(!fullscreen) }
             }
             TvLiveChannelControls(
                 isPlaying = isPlaying,
-                onPrevious = { stepChannel(-1) },
-                onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
-                onNext = { stepChannel(1) },
+                onPrevious = { showLiveControls(); stepChannel(-1) },
+                onTogglePlay = { showLiveControls(); if (player.isPlaying) player.pause() else player.play() },
+                onNext = { showLiveControls(); stepChannel(1) },
                 modifier = Modifier.align(Alignment.Center),
             )
             Row(
@@ -790,38 +905,43 @@ fun LiveTvScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("● EN VIVO", color = OrangeMain, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
-                IconButton(onClick = ::changeAspectRatio) {
+                IconButton(onClick = { showLiveControls(); changeAspectRatio() }) {
                     Icon(Icons.Default.AspectRatio, "Cambiar relación de aspecto", tint = Color.White)
                 }
                 LiveFullscreenToggle(fullscreen) { setFullscreen(!fullscreen) }
             }
             AspectModeLabel(aspectLabel)
+            }
         }
         return
     }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+                .pointerInput(fullscreen) { detectTapGestures { showLiveControls() } },
+        ) {
             LivePlayerSurface(player, resizeMode, Modifier.fillMaxSize())
+            if (controlsVisible) {
             Text(activeCh?.name ?: "MASTV EN VIVO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(10.dp).background(Color.Black.copy(0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
             Row(
                 Modifier.align(Alignment.TopEnd).padding(6.dp)
                     .background(Color.Black.copy(0.68f), RoundedCornerShape(10.dp)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onEnterPip, modifier = Modifier.size(42.dp)) {
+                IconButton(onClick = { showLiveControls(); onEnterPip() }, modifier = Modifier.size(42.dp)) {
                     Icon(Icons.Default.PictureInPictureAlt, "Imagen en imagen", tint = Color.White)
                 }
-                IconButton(onClick = ::changeAspectRatio, modifier = Modifier.size(42.dp)) {
+                IconButton(onClick = { showLiveControls(); changeAspectRatio() }, modifier = Modifier.size(42.dp)) {
                     Icon(Icons.Default.AspectRatio, "Cambiar relación de aspecto", tint = Color.White)
                 }
                 LiveFullscreenToggle(fullscreen) { setFullscreen(!fullscreen) }
             }
             TvLiveChannelControls(
                 isPlaying = isPlaying,
-                onPrevious = { stepChannel(-1) },
-                onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
-                onNext = { stepChannel(1) },
+                onPrevious = { showLiveControls(); stepChannel(-1) },
+                onTogglePlay = { showLiveControls(); if (player.isPlaying) player.pause() else player.play() },
+                onNext = { showLiveControls(); stepChannel(1) },
                 modifier = Modifier.align(Alignment.Center),
             )
             Row(
@@ -833,6 +953,7 @@ fun LiveTvScreen(
                 Text("● EN VIVO", color = OrangeMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             AspectModeLabel(aspectLabel)
+            }
         }
         Row(Modifier.fillMaxWidth().background(Color(0xFF121212)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("${activeCat?.name ?: "CANALES"} >", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -936,26 +1057,75 @@ private fun BoxScope.AspectModeLabel(label: String?) {
 }
 
 @Composable
-fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean, onPlayVod: (String, String) -> Unit) {
+fun VodHomeScreen(dns: String, user: String, pass: String, isDramaOnly: Boolean, apiCache: SessionApiCache, onPlayVod: (String, String) -> Unit) {
     var isSeries by remember { mutableStateOf(isDramaOnly) }
     var cats by remember { mutableStateOf<List<CategoryItem>>(emptyList()) }
     var activeCat by remember { mutableStateOf<CategoryItem?>(null) }
     var items by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
     var search by remember { mutableStateOf("") }
 
-    LaunchedEffect(isSeries) {
+    LaunchedEffect(isSeries, isDramaOnly) {
         try {
+            if (isDramaOnly) {
+                withTimeoutOrNull(5000) {
+                    coroutineScope {
+                        val seriesCategoriesRequest = async {
+                            apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series_categories", 5000)
+                        }
+                        val vodCategoriesRequest = async {
+                            apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_categories", 5000)
+                        }
+                        val seriesRequest = async {
+                            apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_series", 5000)
+                        }
+                        val vodRequest = async {
+                            apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=get_vod_streams", 5000)
+                        }
+                        fun parseCategories(json: String) = JSONArray(json).let { array ->
+                            (0 until array.length()).mapNotNull { index ->
+                                val category = array.optJSONObject(index) ?: return@mapNotNull null
+                                CategoryItem(category.optString("category_id"), category.optString("category_name"))
+                            }
+                        }
+                        fun parseItems(json: String) = JSONArray(json).let { array ->
+                            (0 until array.length()).mapNotNull { index ->
+                                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                                StreamItem(
+                                    item.optString("stream_id", item.optString("series_id")),
+                                    item.optString("name"),
+                                    item.optString("stream_icon", item.optString("cover", "")),
+                                    item.optString("container_extension", "mp4"),
+                                    item.optString("category_id"),
+                                )
+                            }
+                        }
+                        val dramaCategories = (
+                            parseCategories(seriesCategoriesRequest.await()) +
+                                parseCategories(vodCategoriesRequest.await())
+                            ).filter { it.name.matchesDramaContent() }
+                        val categoryIds = dramaCategories.mapTo(mutableSetOf()) { it.id }
+                        cats = dramaCategories
+                        activeCat = null
+                        items = (
+                            parseItems(seriesRequest.await()) +
+                                parseItems(vodRequest.await())
+                            ).filter { it.categoryId in categoryIds || it.name.matchesDramaContent() }
+                    }
+                }
+                return@LaunchedEffect
+            }
             val act = if (isSeries) "get_series_categories" else "get_vod_categories"
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=$act"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act", 5000))
             cats = (0 until arr.length()).map { CategoryItem(arr.getJSONObject(it).getString("category_id"), arr.getJSONObject(it).getString("category_name")) }
-            activeCat = if (isDramaOnly) cats.firstOrNull { it.name.contains("drama", true) || it.name.contains("novela", true) } ?: cats.firstOrNull() else cats.firstOrNull()
+            activeCat = cats.firstOrNull()
         } catch (_: Exception) {}
     }
     LaunchedEffect(activeCat, isSeries) {
+        if (isDramaOnly) return@LaunchedEffect
         val c = activeCat ?: return@LaunchedEffect
         try {
             val act = if (isSeries) "get_series" else "get_vod_streams"
-            val arr = JSONArray(fetchText("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}"))
+            val arr = JSONArray(apiCache.fetch("$dns/player_api.php?username=$user&password=$pass&action=$act&category_id=${c.id}", 5000))
             items = (0 until arr.length()).map { val o = arr.getJSONObject(it); StreamItem(o.optString("stream_id", o.optString("series_id")), o.getString("name"), o.optString("stream_icon", o.optString("cover", "")), o.optString("container_extension", "mp4")) }
         } catch (_: Exception) {}
     }
